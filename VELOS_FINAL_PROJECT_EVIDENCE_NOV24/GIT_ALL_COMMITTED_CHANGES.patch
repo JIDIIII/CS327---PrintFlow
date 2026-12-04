@@ -1,0 +1,1210 @@
+diff --git a/app/apps/orders/forms.py b/app/apps/orders/forms.py
+index 3f3de44..31f4755 100644
+--- a/app/apps/orders/forms.py
++++ b/app/apps/orders/forms.py
+@@ -1,7 +1,7 @@
+ from uuid import uuid4
+ 
+ from django import forms
+-from django.db import transaction
++from django.db import models, transaction
+ from django.utils import timezone
+ 
+ from apps.customers.models import Customer
+@@ -34,7 +34,12 @@ class OrderCreateForm(forms.ModelForm):
+     def __init__(self, *args, **kwargs):
+         super().__init__(*args, **kwargs)
+         self.fields["customer"].queryset = Customer.objects.order_by("name", "id")
+-        self.fields["service"].queryset = PrintService.objects.filter(is_active=True)
++        services = PrintService.objects.filter(is_active=True)
++        if self.instance.pk and self.instance.service_id:
++            services = PrintService.objects.filter(
++                models.Q(is_active=True) | models.Q(pk=self.instance.service_id)
++            )
++        self.fields["service"].queryset = services
+         for name, field in self.fields.items():
+             field.widget.attrs["aria-describedby"] = f"id_{name}-errors"
+ 
+@@ -65,3 +70,30 @@ class OrderCreateForm(forms.ModelForm):
+         )
+         self.save_m2m()
+         return order
++
++    @transaction.atomic
++    def update_existing(self):
++        order = super().save(commit=False)
++        order.total_price = order.service.price * order.quantity
++        order.save()
++        item = OrderItem.objects.filter(order=order).order_by("pk").first()
++        if item:
++            item.service = order.service
++            item.quantity = order.quantity
++            item.subtotal = order.total_price
++            item.save(update_fields=("service", "quantity", "subtotal"))
++        else:
++            OrderItem.objects.create(
++                order=order,
++                service=order.service,
++                quantity=order.quantity,
++                subtotal=order.total_price,
++            )
++        self.save_m2m()
++        return order
++
++
++class OrderStatusForm(forms.Form):
++    status = forms.ChoiceField(choices=OrderStatus.choices)
++    note = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}))
++
+diff --git a/app/apps/orders/tests.py b/app/apps/orders/tests.py
+index 6c9ecf8..094fe2f 100644
+--- a/app/apps/orders/tests.py
++++ b/app/apps/orders/tests.py
+@@ -123,6 +123,41 @@ class OrdersPageTests(TestCase):
+             1,
+         )
+ 
++    def test_order_can_be_edited_without_changing_its_number_or_status_history(self):
++        deadline = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M")
++        response = self.client.post(
++            reverse("orders:edit", args=[self.order.pk]),
++            {
++                "customer": self.customer.pk,
++                "service": self.service.pk,
++                "size": "A2",
++                "quantity": 4,
++                "deadline": deadline,
++                "special_instructions": "Gloss finish",
++            },
++        )
++        self.assertRedirects(response, reverse("orders:detail", args=[self.order.pk]))
++        self.order.refresh_from_db()
++        self.assertEqual(self.order.order_number, "PF-ORDER0001")
++        self.assertEqual(self.order.total_price, Decimal("50.00"))
++        self.assertEqual(self.order.size, "A2")
++        self.assertEqual(self.order.items.get().quantity, 4)
++        self.assertEqual(self.order.status_history.count(), 0)
++
++    def test_status_change_is_saved_with_history_and_note(self):
++        response = self.client.post(
++            reverse("orders:detail", args=[self.order.pk]),
++            {"status": OrderStatus.IN_PROGRESS, "note": "Production started"},
++        )
++        self.assertRedirects(response, reverse("orders:detail", args=[self.order.pk]))
++        self.order.refresh_from_db()
++        event = self.order.status_history.first()
++        self.assertEqual(self.order.status, OrderStatus.IN_PROGRESS)
++        self.assertEqual(event.from_status, OrderStatus.PENDING)
++        self.assertEqual(event.to_status, OrderStatus.IN_PROGRESS)
++        self.assertEqual(event.changed_by, self.user)
++        self.assertEqual(event.note, "Production started")
++
+     def test_orders_require_login_and_detail_does_not_expose_an_unknown_id(self):
+         self.client.logout()
+         response = self.client.get(reverse("orders:list"))
+diff --git a/app/apps/orders/urls.py b/app/apps/orders/urls.py
+index cc8fde7..2c8a589 100644
+--- a/app/apps/orders/urls.py
++++ b/app/apps/orders/urls.py
+@@ -8,5 +8,6 @@ app_name = "orders"
+ urlpatterns = [
+     path("", views.order_list, name="list"),
+     path("new/", views.order_create, name="create"),
++    path("<int:pk>/edit/", views.order_edit, name="edit"),
+     path("<int:pk>/", views.order_detail, name="detail"),
+ ]
+diff --git a/app/apps/orders/views.py b/app/apps/orders/views.py
+index 2939ea8..448d711 100644
+--- a/app/apps/orders/views.py
++++ b/app/apps/orders/views.py
+@@ -10,8 +10,8 @@ from django.utils.dateparse import parse_date
+ 
+ from apps.customers.models import Customer
+ 
+-from .forms import OrderCreateForm
+-from .models import Order, OrderStatus, PaymentStatus, PrintService
++from .forms import OrderCreateForm, OrderStatusForm
++from .models import Order, OrderStatus, OrderStatusHistory, PaymentStatus, PrintService
+ 
+ 
+ @login_required
+@@ -108,6 +108,27 @@ def order_detail(request, pk):
+         ),
+         pk=pk,
+     )
++    status_form = OrderStatusForm(initial={"status": order.status})
++    if request.method == "POST":
++        status_form = OrderStatusForm(request.POST)
++        if status_form.is_valid():
++            new_status = status_form.cleaned_data["status"]
++            if new_status != order.status:
++                previous_status = order.status
++                order.status = new_status
++                order.save(update_fields=("status", "updated_at"))
++                OrderStatusHistory.objects.create(
++                    order=order,
++                    from_status=previous_status,
++                    to_status=new_status,
++                    changed_by=request.user,
++                    note=status_form.cleaned_data["note"],
++                )
++                messages.success(request, "Order status updated.")
++                return redirect("orders:detail", pk=order.pk)
++            messages.info(request, "The order is already in that status.")
++            return redirect("orders:detail", pk=order.pk)
++
+     order.paid_total = sum((payment.amount for payment in order.payments.all()), Decimal("0.00"))
+     if order.paid_total <= 0:
+         order.payment_label = PaymentStatus.UNPAID.label
+@@ -116,4 +137,29 @@ def order_detail(request, pk):
+     else:
+         order.payment_label = PaymentStatus.PAID.label
+     order.remaining_display = max(order.total_price - order.paid_total, Decimal("0.00"))
+-    return render(request, "orders/order_detail.html", {"order": order})
++    return render(
++        request,
++        "orders/order_detail.html",
++        {"order": order, "status_form": status_form},
++    )
++
++
++@login_required
++def order_edit(request, pk):
++    order = get_object_or_404(Order.objects.select_related("customer", "service"), pk=pk)
++    form = OrderCreateForm(request.POST or None, instance=order)
++    if request.method == "POST" and form.is_valid():
++        form.update_existing()
++        messages.success(request, f"Order {order.order_number} was updated.")
++        return redirect("orders:detail", pk=order.pk)
++
++    return render(
++        request,
++        "orders/order_form.html",
++        {
++            "form": form,
++            "order": order,
++            "has_customers": Customer.objects.exists(),
++            "has_services": form.fields["service"].queryset.exists(),
++        },
++    )
+diff --git a/app/apps/payments/forms.py b/app/apps/payments/forms.py
+new file mode 100644
+index 0000000..cde8bc9
+--- /dev/null
++++ b/app/apps/payments/forms.py
+@@ -0,0 +1,38 @@
++from decimal import Decimal
++
++from django import forms
++
++from .models import Payment
++
++
++class PaymentCreateForm(forms.ModelForm):
++    class Meta:
++        model = Payment
++        fields = ("amount", "payment_method", "reference", "note")
++        widgets = {
++            "amount": forms.NumberInput(attrs={"min": "0.01", "step": "0.01", "inputmode": "decimal"}),
++            "payment_method": forms.TextInput(attrs={"placeholder": "Cash, card, bank transfer"}),
++            "reference": forms.TextInput(attrs={"autocomplete": "off"}),
++            "note": forms.Textarea(attrs={"rows": 2}),
++        }
++
++    def __init__(self, *args, order, **kwargs):
++        self.order = order
++        super().__init__(*args, **kwargs)
++
++    def clean_amount(self):
++        amount = self.cleaned_data["amount"]
++        paid = self.order.amount_paid
++        remaining = max(self.order.total_price - paid, Decimal("0.00"))
++        if amount > remaining:
++            raise forms.ValidationError(
++                f"Payment cannot exceed the remaining balance of ₱{remaining:.2f}."
++            )
++        return amount
++
++    def save_for_user(self, user):
++        payment = super().save(commit=False)
++        payment.order = self.order
++        payment.recorded_by = user
++        payment.save()
++        return payment
+diff --git a/app/apps/payments/tests.py b/app/apps/payments/tests.py
+index 7ce503c..1d35bc8 100644
+--- a/app/apps/payments/tests.py
++++ b/app/apps/payments/tests.py
+@@ -1,3 +1,67 @@
++from datetime import timedelta
++from decimal import Decimal
++
++from django.contrib.auth import get_user_model
+ from django.test import TestCase
++from django.urls import reverse
++from django.utils import timezone
++
++from apps.customers.models import Customer
++from apps.orders.models import Order, PrintService
++from .models import Payment
++
++
++class PaymentRecordingTests(TestCase):
++    def setUp(self):
++        self.user = get_user_model().objects.create_user(
++            username="paymentoperator",
++            password="PrintFlow!2026Demo",
++        )
++        self.customer = Customer.objects.create(name="Sam Rivera")
++        self.service = PrintService.objects.create(
++            name="Flyer printing",
++            price=Decimal("20.00"),
++        )
++        self.order = Order.objects.create(
++            order_number="PF-PAYMENT001",
++            customer=self.customer,
++            service=self.service,
++            size="A5",
++            quantity=2,
++            total_price=Decimal("40.00"),
++            deadline=timezone.now() + timedelta(days=3),
++            created_by=self.user,
++        )
++        self.client.force_login(self.user)
++
++    def test_payment_is_recorded_for_order_and_user(self):
++        response = self.client.post(
++            reverse("payments:create", args=[self.order.pk]),
++            {"amount": "15.00", "payment_method": "Cash", "reference": "RCPT-18", "note": "Deposit"},
++        )
++        self.assertRedirects(response, reverse("orders:detail", args=[self.order.pk]))
++        payment = Payment.objects.get(order=self.order)
++        self.assertEqual(payment.amount, Decimal("15.00"))
++        self.assertEqual(payment.recorded_by, self.user)
++        self.assertEqual(payment.payment_method, "Cash")
++        self.assertEqual(self.order.remaining_balance, Decimal("25.00"))
++
++    def test_payment_over_remaining_balance_is_rejected(self):
++        Payment.objects.create(
++            order=self.order,
++            amount=Decimal("35.00"),
++            recorded_by=self.user,
++        )
++        response = self.client.post(
++            reverse("payments:create", args=[self.order.pk]),
++            {"amount": "6.00", "payment_method": "Cash", "reference": "", "note": ""},
++        )
++        self.assertEqual(response.status_code, 200)
++        self.assertContains(response, "Payment cannot exceed the remaining balance")
++        self.assertEqual(Payment.objects.filter(order=self.order).count(), 1)
+ 
+-# Create your tests here.
++    def test_payment_entry_requires_authentication(self):
++        self.client.logout()
++        response = self.client.get(reverse("payments:create", args=[self.order.pk]))
++        expected = f"{reverse('login:login')}?next={reverse('payments:create', args=[self.order.pk])}"
++        self.assertRedirects(response, expected)
+diff --git a/app/apps/payments/urls.py b/app/apps/payments/urls.py
+new file mode 100644
+index 0000000..39bb68b
+--- /dev/null
++++ b/app/apps/payments/urls.py
+@@ -0,0 +1,11 @@
++from django.urls import path
++
++from . import views
++
++
++app_name = "payments"
++
++urlpatterns = [
++    path("", views.payment_list, name="list"),
++    path("orders/<int:order_id>/new/", views.payment_create, name="create"),
++]
+diff --git a/app/apps/payments/views.py b/app/apps/payments/views.py
+index 91ea44a..5e28e10 100644
+--- a/app/apps/payments/views.py
++++ b/app/apps/payments/views.py
+@@ -1,3 +1,94 @@
+-from django.shortcuts import render
++from datetime import date
+ 
+-# Create your views here.
++from django.contrib.auth.decorators import login_required
++from django.core.paginator import Paginator
++from django.db.models import Count, Q, Sum
++from django.shortcuts import get_object_or_404, redirect, render
++from django.contrib import messages
++from django.urls import reverse
++
++from apps.orders.models import Order
++from .forms import PaymentCreateForm
++
++from .models import Payment
++
++
++def _parse_date(value):
++    try:
++        return date.fromisoformat(value)
++    except (TypeError, ValueError):
++        return None
++
++
++@login_required
++def payment_list(request):
++    payments = Payment.objects.select_related(
++        "order", "order__customer", "recorded_by"
++    )
++
++    search = request.GET.get("q", "").strip()[:100]
++    selected_status = request.GET.get("status", "").strip()[:50]
++    date_from = request.GET.get("date_from", "").strip()[:10]
++    date_to = request.GET.get("date_to", "").strip()[:10]
++    parsed_from = _parse_date(date_from)
++    parsed_to = _parse_date(date_to)
++
++    status_values = sorted(
++        set(Payment.objects.order_by().values_list("payment_status", flat=True))
++    )
++    status_choices = [(value, value.replace("_", " ").title()) for value in status_values]
++    if selected_status not in status_values:
++        selected_status = ""
++
++    if search:
++        payments = payments.filter(
++            Q(order__order_number__icontains=search)
++            | Q(order__customer__name__icontains=search)
++            | Q(payment_method__icontains=search)
++            | Q(payment_status__icontains=search)
++            | Q(reference__icontains=search)
++        )
++    if selected_status:
++        payments = payments.filter(payment_status=selected_status)
++    if parsed_from:
++        payments = payments.filter(paid_at__date__gte=parsed_from)
++    if parsed_to:
++        payments = payments.filter(paid_at__date__lte=parsed_to)
++
++    summary = payments.aggregate(
++        count=Count("pk"),
++        amount=Sum("amount"),
++        orders=Count("order_id", distinct=True),
++    )
++    page = Paginator(payments, 10).get_page(request.GET.get("page"))
++
++    return render(
++        request,
++        "payments/payment_list.html",
++        {
++            "payments": page,
++            "summary": summary,
++            "search": search,
++            "status_choices": status_choices,
++            "selected_status": selected_status,
++            "date_from": date_from,
++            "date_to": date_to,
++            "date_error": bool((date_from and not parsed_from) or (date_to and not parsed_to)),
++        },
++    )
++
++
++@login_required
++def payment_create(request, order_id):
++    order = get_object_or_404(Order.objects.select_related("customer"), pk=order_id)
++    form = PaymentCreateForm(request.POST or None, order=order)
++    if request.method == "POST" and form.is_valid():
++        payment = form.save_for_user(request.user)
++        messages.success(request, f"Payment #{payment.pk} was recorded.")
++        return redirect(reverse("orders:detail", args=[order.pk]))
++
++    return render(
++        request,
++        "payments/payment_form.html",
++        {"form": form, "order": order, "remaining": order.remaining_balance},
++    )
+diff --git a/app/apps/reports/__init__.py b/app/apps/reports/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/app/apps/reports/apps.py b/app/apps/reports/apps.py
+new file mode 100644
+index 0000000..64e72e6
+--- /dev/null
++++ b/app/apps/reports/apps.py
+@@ -0,0 +1,6 @@
++from django.apps import AppConfig
++
++
++class ReportsConfig(AppConfig):
++    default_auto_field = "django.db.models.BigAutoField"
++    name = "apps.reports"
+diff --git a/app/apps/reports/models.py b/app/apps/reports/models.py
+new file mode 100644
+index 0000000..0469c88
+--- /dev/null
++++ b/app/apps/reports/models.py
+@@ -0,0 +1 @@
++"""Reports are calculated from orders and payments; no report table is needed."""
+diff --git a/app/apps/reports/tests.py b/app/apps/reports/tests.py
+new file mode 100644
+index 0000000..8547fc9
+--- /dev/null
++++ b/app/apps/reports/tests.py
+@@ -0,0 +1,39 @@
++from datetime import timedelta
++from decimal import Decimal
++
++from django.contrib.auth import get_user_model
++from django.test import TestCase
++from django.urls import reverse
++from django.utils import timezone
++
++from apps.customers.models import Customer
++from apps.orders.models import Order, OrderStatus, PrintService
++from apps.payments.models import Payment
++
++
++class ReportSummaryTests(TestCase):
++    def test_report_calculates_orders_completed_payments_and_balance_for_range(self):
++        user = get_user_model().objects.create_user(username="reportoperator")
++        customer = Customer.objects.create(name="Nico Santos")
++        service = PrintService.objects.create(name="Report test print", price=Decimal("40.00"))
++        order = Order.objects.create(
++            order_number="PF-REPORT001",
++            customer=customer,
++            service=service,
++            size="A4",
++            quantity=1,
++            total_price=Decimal("40.00"),
++            deadline=timezone.now() + timedelta(days=2),
++            status=OrderStatus.COMPLETED,
++            created_by=user,
++        )
++        Payment.objects.create(order=order, amount=Decimal("15.00"), recorded_by=user)
++        self.client.force_login(user)
++        today = timezone.localdate().isoformat()
++        response = self.client.get(reverse("reports:summary"), {"date_from": today, "date_to": today})
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.context["created"]["count"], 1)
++        self.assertEqual(response.context["created"]["value"], Decimal("40.00"))
++        self.assertEqual(response.context["completed"]["count"], 1)
++        self.assertEqual(response.context["payments"]["value"], Decimal("15.00"))
++        self.assertEqual(response.context["outstanding"], Decimal("25.00"))
+diff --git a/app/apps/reports/urls.py b/app/apps/reports/urls.py
+new file mode 100644
+index 0000000..53d20da
+--- /dev/null
++++ b/app/apps/reports/urls.py
+@@ -0,0 +1,7 @@
++from django.urls import path
++
++from . import views
++
++app_name = "reports"
++
++urlpatterns = [path("", views.report_summary, name="summary")]
+diff --git a/app/apps/reports/views.py b/app/apps/reports/views.py
+new file mode 100644
+index 0000000..c3425f7
+--- /dev/null
++++ b/app/apps/reports/views.py
+@@ -0,0 +1,72 @@
++from datetime import date
++from decimal import Decimal
++
++from django.contrib.auth.decorators import login_required
++from django.db.models import Count, DecimalField, Sum, Value
++from django.db.models.functions import Coalesce
++from django.shortcuts import render
++from django.utils import timezone
++
++from apps.orders.models import Order, OrderStatus
++from apps.payments.models import Payment
++
++
++def _date_value(value, fallback):
++    try:
++        return date.fromisoformat(value)
++    except (TypeError, ValueError):
++        return fallback
++
++
++@login_required
++def report_summary(request):
++    today = timezone.localdate()
++    first_of_month = today.replace(day=1)
++    raw_from = request.GET.get("date_from", "")
++    raw_to = request.GET.get("date_to", "")
++    date_from = _date_value(raw_from, first_of_month)
++    date_to = _date_value(raw_to, today)
++    date_error = bool((raw_from and _date_value(raw_from, None) is None) or (raw_to and _date_value(raw_to, None) is None))
++    if date_from > date_to:
++        date_error = True
++        date_from, date_to = first_of_month, today
++
++    created_orders = Order.objects.filter(created_at__date__gte=date_from, created_at__date__lte=date_to)
++    created = created_orders.aggregate(
++        count=Count("pk"),
++        value=Coalesce(Sum("total_price"), Value(Decimal("0.00")), output_field=DecimalField(max_digits=14, decimal_places=2)),
++    )
++    completed = Order.objects.filter(
++        status=OrderStatus.COMPLETED,
++        completed_at__date__gte=date_from,
++        completed_at__date__lte=date_to,
++    ).aggregate(
++        count=Count("pk"),
++        value=Coalesce(Sum("total_price"), Value(Decimal("0.00")), output_field=DecimalField(max_digits=14, decimal_places=2)),
++    )
++    payments = Payment.objects.filter(paid_at__date__gte=date_from, paid_at__date__lte=date_to).aggregate(
++        count=Count("pk"),
++        value=Coalesce(Sum("amount"), Value(Decimal("0.00")), output_field=DecimalField(max_digits=14, decimal_places=2)),
++    )
++    balances = created_orders.annotate(
++        paid_total=Coalesce(
++            Sum("payments__amount"),
++            Value(Decimal("0.00")),
++            output_field=DecimalField(max_digits=14, decimal_places=2),
++        )
++    ).values_list("total_price", "paid_total")
++    outstanding = sum((max(total - paid, Decimal("0.00")) for total, paid in balances), Decimal("0.00"))
++
++    return render(
++        request,
++        "reports/summary.html",
++        {
++            "date_from": date_from,
++            "date_to": date_to,
++            "date_error": date_error,
++            "created": created,
++            "completed": completed,
++            "payments": payments,
++            "outstanding": outstanding,
++        },
++    )
+diff --git a/app/apps/services/__init__.py b/app/apps/services/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/app/apps/services/apps.py b/app/apps/services/apps.py
+new file mode 100644
+index 0000000..aa415ef
+--- /dev/null
++++ b/app/apps/services/apps.py
+@@ -0,0 +1,6 @@
++from django.apps import AppConfig
++
++
++class ServicesConfig(AppConfig):
++    default_auto_field = "django.db.models.BigAutoField"
++    name = "apps.services"
+diff --git a/app/apps/services/forms.py b/app/apps/services/forms.py
+new file mode 100644
+index 0000000..875f3ff
+--- /dev/null
++++ b/app/apps/services/forms.py
+@@ -0,0 +1,19 @@
++from django import forms
++
++from apps.orders.models import PrintService
++
++
++class PrintServiceForm(forms.ModelForm):
++    class Meta:
++        model = PrintService
++        fields = ("name", "category", "description", "price", "is_active")
++        widgets = {
++            "name": forms.TextInput(attrs={"autocomplete": "off"}),
++            "category": forms.TextInput(attrs={"placeholder": "e.g. Signage, stationery"}),
++            "description": forms.Textarea(attrs={"rows": 3}),
++            "price": forms.NumberInput(attrs={"min": "0", "step": "0.01", "inputmode": "decimal"}),
++        }
++
++    def __init__(self, *args, **kwargs):
++        super().__init__(*args, **kwargs)
++        self.fields["is_active"].label = "Available for new orders"
+diff --git a/app/apps/services/models.py b/app/apps/services/models.py
+new file mode 100644
+index 0000000..66d3f05
+--- /dev/null
++++ b/app/apps/services/models.py
+@@ -0,0 +1 @@
++"""Print services are stored with orders to preserve historical references."""
+diff --git a/app/apps/services/tests.py b/app/apps/services/tests.py
+new file mode 100644
+index 0000000..f7dc44d
+--- /dev/null
++++ b/app/apps/services/tests.py
+@@ -0,0 +1,35 @@
++from decimal import Decimal
++
++from django.contrib.auth import get_user_model
++from django.test import TestCase
++from django.urls import reverse
++
++from apps.orders.models import PrintService
++
++
++class ServiceManagementTests(TestCase):
++    def setUp(self):
++        self.user = get_user_model().objects.create_user(username="serviceoperator")
++        self.client.force_login(self.user)
++
++    def test_service_can_be_created_and_edited(self):
++        response = self.client.post(
++            reverse("services:create"),
++            {"name": "Window decals", "category": "Signage", "description": "Outdoor vinyl", "price": "12.50", "is_active": "on"},
++        )
++        self.assertRedirects(response, reverse("services:list"))
++        service = PrintService.objects.get(name="Window decals")
++        self.assertEqual(service.price, Decimal("12.50"))
++        response = self.client.post(
++            reverse("services:edit", args=[service.pk]),
++            {"name": "Window decals", "category": "Vinyl", "description": "Weatherproof", "price": "14.00"},
++        )
++        self.assertRedirects(response, reverse("services:list"))
++        service.refresh_from_db()
++        self.assertEqual(service.price, Decimal("14.00"))
++        self.assertFalse(service.is_active)
++
++    def test_services_require_authentication(self):
++        self.client.logout()
++        response = self.client.get(reverse("services:list"))
++        self.assertEqual(response.status_code, 302)
+diff --git a/app/apps/services/urls.py b/app/apps/services/urls.py
+new file mode 100644
+index 0000000..8ed7288
+--- /dev/null
++++ b/app/apps/services/urls.py
+@@ -0,0 +1,11 @@
++from django.urls import path
++
++from . import views
++
++app_name = "services"
++
++urlpatterns = [
++    path("", views.service_list, name="list"),
++    path("new/", views.service_create, name="create"),
++    path("<int:pk>/edit/", views.service_edit, name="edit"),
++]
+diff --git a/app/apps/services/views.py b/app/apps/services/views.py
+new file mode 100644
+index 0000000..4a314bc
+--- /dev/null
++++ b/app/apps/services/views.py
+@@ -0,0 +1,33 @@
++from django.contrib import messages
++from django.contrib.auth.decorators import login_required
++from django.shortcuts import get_object_or_404, redirect, render
++
++from apps.orders.models import PrintService
++from .forms import PrintServiceForm
++
++
++@login_required
++def service_list(request):
++    services = PrintService.objects.all()
++    return render(request, "services/service_list.html", {"services": services})
++
++
++@login_required
++def service_create(request):
++    form = PrintServiceForm(request.POST or None)
++    if request.method == "POST" and form.is_valid():
++        service = form.save()
++        messages.success(request, f"{service.name} was added to your services.")
++        return redirect("services:list")
++    return render(request, "services/service_form.html", {"form": form})
++
++
++@login_required
++def service_edit(request, pk):
++    service = get_object_or_404(PrintService, pk=pk)
++    form = PrintServiceForm(request.POST or None, instance=service)
++    if request.method == "POST" and form.is_valid():
++        form.save()
++        messages.success(request, f"{service.name} was updated.")
++        return redirect("services:list")
++    return render(request, "services/service_form.html", {"form": form, "service": service})
+diff --git a/app/config/settings.py b/app/config/settings.py
+index 4b7f94f..ea32c6e 100644
+--- a/app/config/settings.py
++++ b/app/config/settings.py
+@@ -55,6 +55,8 @@ INSTALLED_APPS = [
+     "apps.orders.apps.OrdersConfig",
+     "apps.payments.apps.PaymentsConfig",
+     "apps.dashboard.apps.DashboardConfig",
++    "apps.services.apps.ServicesConfig",
++    "apps.reports.apps.ReportsConfig",
+ ]
+ 
+ MIDDLEWARE = [
+diff --git a/app/config/urls.py b/app/config/urls.py
+index 78cc681..47c266b 100644
+--- a/app/config/urls.py
++++ b/app/config/urls.py
+@@ -25,6 +25,9 @@ urlpatterns = [
+     path("settings/", include("apps.user_settings.urls")),
+     path("dashboard/", include("apps.dashboard.urls")),
+     path("orders/", include("apps.orders.urls")),
++    path("payments/", include("apps.payments.urls")),
++    path("services/", include("apps.services.urls")),
++    path("reports/", include("apps.reports.urls")),
+     path("customers/", include("apps.customers.urls")),
+     path("", include("apps.home.urls")),
+ ]
+diff --git a/app/static/css/customers/customers.css b/app/static/css/customers/customers.css
+index b244aff..928395d 100644
+--- a/app/static/css/customers/customers.css
++++ b/app/static/css/customers/customers.css
+@@ -1,11 +1,27 @@
+ .customers-main { animation: fade-up 340ms ease both; }
++.customers-main .record-form { padding: 25px; }
++.customers-main .record-form .field { margin-bottom: 16px; }
++.customers-main .record-form .form-actions { margin-top: 17px; }
++.customers-main .history-card { margin-top: 15px; padding: 21px; }
++.customer-detail-grid .detail-list { display: grid; gap: 0; margin: 0; }
++.customer-detail-grid .detail-list > div { display: grid; grid-template-columns: 135px minmax(0, 1fr); gap: 15px; padding: 12px 0; border-top: 1px solid var(--line); }
++.customer-detail-grid .detail-list dt { color: var(--muted); font-size: 12px; }
++.customer-detail-grid .detail-list dd { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
++.customers-workspace { padding: 21px; }
++.customers-workspace .list-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 15px; }
++.customers-workspace .list-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; line-height: 1.25; }
++.customers-workspace .list-heading h2 span { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
++.customer-search .search-field { position: relative; display: flex; min-width: 0; }
++.customer-search .search-field input { min-height: 44px; padding-left: 36px; }
++.customer-search .search-icon { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); font-size: 20px; pointer-events: none; }
++.customer-search .clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }
+ .customer-skeleton-summary { height: 94px; margin-top: 22px; }.skeleton-customer-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) 100px; gap: 10px; width: min(490px, 100%); margin: 17px 0 14px; }.skeleton-customer-toolbar .skeleton-block { height: 40px; }.skeleton-customer-table { overflow: hidden; border: 1px solid var(--line); border-radius: 11px; padding: 7px 14px; background: var(--panel); }.skeleton-customer-row { display: grid; grid-template-columns: 1.5fr 1fr 1.2fr .5fr .7fr .6fr; align-items: center; gap: 13px; min-height: 56px; border-bottom: 1px solid var(--line); }.skeleton-customer-row:last-child { border-bottom: 0; }.skeleton-customer-row .skeleton-block { width: 85%; height: 11px; }.skeleton-customer-row .skeleton-customer-name { height: 18px; }.skeleton-customer-head { min-height: 39px; }.skeleton-customer-head .skeleton-block { width: 65%; height: 8px; }
+ .customer-summary { display: flex; align-items: center; gap: 18px; margin-bottom: 17px; }.customer-summary .summary-card { width: 215px; min-height: 104px; }.customer-summary .summary-card strong { margin-top: 11px; }.customer-summary > p { max-width: 400px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+ .customer-summary .summary-card { padding: 14px; }.customer-summary .summary-card > span, .customer-summary .summary-card > small { display: block; color: var(--muted); font-size: 10px; }.customer-summary .summary-card strong { display: block; margin: 11px 0 5px; font-size: 25px; font-variant-numeric: tabular-nums; }
+-.customer-search { display: flex; align-items: center; gap: 8px; width: min(490px, 100%); }.customer-search .search-field { flex: 1; }.customer-search .button { min-height: 41px; }.customer-table { min-width: 720px; }.customer-table td { white-space: nowrap; }.customer-table td:first-child, .customer-table td:nth-child(3) { white-space: normal; }.customer-table td:nth-child(3) a { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }.customer-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.customer-avatar { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line)); border-radius: 12px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 12px; font-weight: 800; }.customer-avatar-large { width: 58px; height: 58px; border-radius: 17px; font-size: 18px; }.order-count { display: inline-grid; place-items: center; min-width: 26px; height: 25px; padding: 0 7px; border-radius: 7px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 11px; font-weight: 750; }.row-actions { display: flex; align-items: center; gap: 12px; }
++.customer-search { display: flex; align-items: center; gap: 8px; width: min(490px, 100%); }.customer-search .search-field { flex: 1; }.customer-search .button { min-height: 44px; }.customer-table { min-width: 720px; }.customer-table td { white-space: nowrap; }.customer-table td:first-child, .customer-table td:nth-child(3) { white-space: normal; }.customer-table td:nth-child(3) a { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }.customer-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.customer-avatar { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line)); border-radius: 12px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 12px; font-weight: 800; }.customer-avatar-large { width: 58px; height: 58px; border-radius: 17px; font-size: 18px; }.order-count { display: inline-grid; place-items: center; min-width: 26px; height: 25px; padding: 0 7px; border-radius: 7px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 11px; font-weight: 750; }.row-actions { display: flex; align-items: center; gap: 12px; }
+ .customer-detail-heading { align-items: center; }.customer-title { display: flex; align-items: center; gap: 14px; }.customer-title h1 { overflow-wrap: anywhere; }.customer-detail-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, .7fr); gap: 15px; }.customer-detail-grid .detail-card { padding: 22px; }.customer-order-summary { display: flex; flex-direction: column; align-items: flex-start; }.customer-order-summary h2 { margin-bottom: 8px; font-size: 28px; }.customer-order-summary p:not(.section-kicker) { margin: 0 0 18px; color: var(--muted); font-size: 12px; }.customer-order-summary .button { margin-top: auto; }.customer-detail-grid .detail-list dd { line-height: 1.5; }.history-card .panel-heading { margin-bottom: 14px; }
+ @keyframes fade-up { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+ @media (max-width: 820px) { .customer-detail-grid { grid-template-columns: 1fr; }.customer-search { width: 100%; }.customers-workspace .list-heading { align-items: stretch; flex-direction: column; } }
+-@media (max-width: 620px) { .customer-summary { align-items: stretch; flex-direction: column; }.customer-summary .summary-card { width: 100%; }.customer-table { min-width: 0; }.customer-search { flex-wrap: wrap; }.customer-search .search-field { flex: 1 1 100%; }.customer-search .button { flex: 1; }.customer-search .clear-filters { padding: 8px; }.customer-detail-heading { align-items: flex-start; }.customer-title { align-items: flex-start; }.customer-avatar-large { width: 48px; height: 48px; }.customer-detail-grid .detail-card { padding: 16px; } }
++@media (max-width: 620px) { .customer-summary { align-items: stretch; flex-direction: column; }.customer-summary .summary-card { width: 100%; }.customer-table { min-width: 0; }.customer-search { flex-wrap: wrap; }.customer-search .search-field { flex: 1 1 100%; }.customer-search .button { flex: 1; }.customer-search .clear-filters { padding: 8px; }.customer-detail-heading { align-items: flex-start; }.customer-title { align-items: flex-start; }.customer-avatar-large { width: 48px; height: 48px; }.customer-detail-grid .detail-card { padding: 16px; }.customer-detail-grid .detail-list > div { grid-template-columns: 105px minmax(0, 1fr); }.customers-main .record-form { padding: 17px; }.customers-main .history-card { padding: 16px; } }
+ @media (max-width: 760px) { .skeleton-customer-table { padding: 7px; }.skeleton-customer-head { display: none; }.skeleton-customer-row:not(.skeleton-customer-head) { grid-template-columns: 1fr 1fr; gap: 8px 12px; min-height: 0; margin-bottom: 8px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; }.skeleton-customer-row:not(.skeleton-customer-head) .skeleton-block { width: 88%; }.skeleton-customer-row .skeleton-customer-name { grid-column: 1 / -1; width: 65%; height: 16px; }.skeleton-page-heading { align-items: flex-start; flex-direction: column; }.skeleton-page-heading .skeleton-button { flex-basis: 38px; width: 132px; } }
+ @media (prefers-reduced-motion: reduce) { .customers-main { animation: none; } }
+diff --git a/app/static/css/orders/orders.css b/app/static/css/orders/orders.css
+index d98b443..74b4c65 100644
+--- a/app/static/css/orders/orders.css
++++ b/app/static/css/orders/orders.css
+@@ -7,7 +7,7 @@
+ .orders-workspace, .customers-workspace { padding: 21px; }.list-heading { margin-bottom: 15px; }.list-heading h2 span { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+ .filter-bar { display: grid; grid-template-columns: minmax(210px, 1fr) 170px 132px 132px auto auto; align-items: end; gap: 9px; margin-bottom: 16px; }
+ .search-field { position: relative; display: flex; min-width: 0; }.search-field input { padding-left: 36px; }.search-icon { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); font-size: 20px; pointer-events: none; }
+-.filter-field { display: grid; gap: 5px; min-width: 0; }.filter-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.filter-field input, .filter-field select, .search-field input { min-height: 41px; font-size: 12px; }.filter-submit { min-height: 41px; padding-inline: 12px; white-space: nowrap; }.clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }.clear-filters:hover { color: var(--primary-deep); }
++.filter-field { display: grid; gap: 5px; min-width: 0; }.filter-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.filter-field input, .filter-field select, .search-field input { min-height: 44px; font-size: 12px; }.filter-submit { min-height: 44px; padding-inline: 12px; white-space: nowrap; }.clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }.clear-filters:hover { color: var(--primary-deep); }
+ .order-table { min-width: 940px; }.order-table td { white-space: nowrap; }.order-table td:first-child, .order-table td:nth-child(2), .order-table td:nth-child(3) { white-space: normal; }.overdue-date { color: var(--danger) !important; font-weight: 750; }.row-action { display: inline-flex; align-items: center; gap: 5px; color: var(--primary-deep); font-size: 11px; font-weight: 750; text-decoration: none !important; white-space: nowrap; }.row-action span { transition: transform 140ms ease; }.row-action:hover span { transform: translateX(3px); }
+ .orders-empty, .customers-empty { min-height: 275px; }.form-page { max-width: 850px; }.record-form { padding: 25px; }.record-form .field { margin-bottom: 16px; }.record-form .form-note { margin: 0; padding-top: 13px; border-top: 1px solid var(--line); }.record-form .form-actions { margin-top: 17px; }
+ .detail-page .page-heading { align-items: center; }.order-detail-heading .status-badge { font-size: 12px; padding: 7px 11px; }
+@@ -18,4 +18,14 @@
+ @media (max-width: 760px) { .orders-summary { grid-template-columns: repeat(2, 1fr); }.orders-workspace, .customers-workspace { padding: 15px; }.filter-bar { grid-template-columns: 1fr 1fr; }.search-field { grid-column: 1 / -1; }.filter-submit { grid-column: auto; }.clear-filters { grid-column: 2; grid-row: 3; }.order-table { min-width: 0; }.detail-grid { grid-template-columns: 1fr; }.detail-list > div { grid-template-columns: 105px 1fr; }.record-form { padding: 17px; } }
+ @media (max-width: 760px) { .order-skeleton-stats { grid-template-columns: repeat(2, 1fr); }.skeleton-filter-row { grid-template-columns: 1fr 1fr; }.skeleton-filter-search { grid-column: 1 / -1; }.skeleton-order-table { padding: 7px; }.skeleton-order-table-head { display: none; }.skeleton-order-row { grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; margin-bottom: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }.skeleton-order-row .skeleton-block { height: 10px; }.skeleton-order-row .skeleton-block:first-child { grid-column: 1 / -1; height: 14px; } }
+ @media (max-width: 440px) { .orders-summary { gap: 8px; }.summary-card { min-height: 99px; padding: 12px; }.summary-card strong { font-size: 24px; }.filter-bar { grid-template-columns: 1fr; }.search-field, .filter-submit, .clear-filters { grid-column: auto; grid-row: auto; }.clear-filters { justify-self: end; }.order-detail-heading { align-items: flex-start !important; }.detail-card, .history-card { padding: 16px; }.skeleton-page-heading { align-items: flex-start; flex-direction: column; }.skeleton-page-heading .skeleton-button { flex-basis: 38px; width: 132px; }.skeleton-filter-row { grid-template-columns: 1fr; }.skeleton-filter-search { grid-column: auto; } }
++
++.detail-heading-actions { display: flex; align-items: center; gap: 10px; }
++.payment-action { display: inline-flex; margin-top: 18px; text-decoration: none; }
++.status-update-form { display: grid; grid-template-columns: minmax(170px, .8fr) minmax(220px, 1.4fr) auto; align-items: end; gap: 14px; }
++.status-update-form .field { margin: 0; }
++.status-update-form .field label { display: block; margin-bottom: 6px; }
++.status-update-form select, .status-update-form textarea { width: 100%; }
++.status-update-form textarea { min-height: 40px; }
++.status-update-form .button { white-space: nowrap; }
++@media (max-width: 760px) { .detail-heading-actions { align-items: flex-start; flex-direction: column; }.status-update-form { grid-template-columns: 1fr; }.status-update-form .button { justify-self: start; } }
+ @media (prefers-reduced-motion: reduce) { .orders-main { animation: none; }.row-action span { transition: none; } }
+diff --git a/app/static/css/payments/payments.css b/app/static/css/payments/payments.css
+new file mode 100644
+index 0000000..dc63b80
+--- /dev/null
++++ b/app/static/css/payments/payments.css
+@@ -0,0 +1,64 @@
++.payments-main { padding-top: 52px; }
++.payments-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 28px; }
++.payments-summary .summary-card { display: grid; align-content: start; gap: 7px; min-height: 132px; padding: 20px 22px; }
++.payments-summary .summary-card > span { color: var(--muted); font-size: 12px; font-weight: 700; }
++.payments-summary .summary-card strong { font-size: clamp(24px, 2.6vw, 32px); line-height: 1.1; letter-spacing: -.035em; }
++.payments-summary .summary-card small { color: var(--muted); font-size: 11px; }
++.payment-total-card { background: linear-gradient(135deg, var(--soft-cyan), var(--panel) 76%); }
++.payments-workspace { overflow: hidden; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-card); }
++.payments-workspace .list-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
++.payments-workspace .section-kicker { margin-bottom: 5px; }
++.payments-workspace h2 { margin: 0; font-size: 20px; line-height: 1.25; letter-spacing: -.025em; }
++.payments-workspace h2 span { display: inline-grid; place-items: center; min-width: 26px; min-height: 24px; margin-left: 5px; padding: 2px 7px; border-radius: 7px; color: var(--muted); background: var(--panel-soft); font-size: 11px; vertical-align: 2px; }
++.payments-filter-bar { display: grid; grid-template-columns: minmax(220px, 1.7fr) minmax(120px, .8fr) minmax(130px, .8fr) minmax(130px, .8fr) auto auto; align-items: end; gap: 12px; margin-bottom: 18px; }
++.payments-filter-bar .search-field { position: relative; display: block; min-width: 0; }
++.payments-filter-bar .search-field input { min-height: 44px; padding-left: 39px; }
++.payments-filter-bar .search-icon { position: absolute; z-index: 1; top: 50%; left: 13px; color: var(--muted); font-size: 20px; line-height: 1; transform: translateY(-55%); pointer-events: none; }
++.payments-filter-bar .filter-field { display: grid; gap: 5px; min-width: 0; }
++.payments-filter-bar .filter-field > span { font-size: 11px; }
++.payments-filter-bar .filter-field input, .payments-filter-bar .filter-field select { min-height: 44px; padding: 8px 10px; font-size: 12px; }
++.payments-filter-bar .filter-submit { min-height: 44px; padding-inline: 14px; white-space: nowrap; }
++.payments-filter-bar .clear-filters { align-self: center; color: var(--muted); font-size: 12px; font-weight: 700; text-decoration: none; }
++.payments-filter-bar .clear-filters:hover { color: var(--primary-deep); }
++.payment-filter-error { margin: -5px 0 14px; color: var(--danger); font-size: 12px; }
++.payments-table-wrap { border-radius: 11px; }
++.payments-table { min-width: 900px; }
++.payments-table th { padding-block: 12px; }
++.payments-table td { padding: 13px 12px; font-size: 12px; }
++.payments-table td strong { font-weight: 700; }
++.payments-table .money-cell { font-weight: 750; white-space: nowrap; }
++.payment-record-status { text-transform: capitalize; }
++.payments-empty { padding-block: 44px; }
++.payments-skeleton-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 28px; }
++.payments-skeleton-stats .skeleton-block { height: 112px; }
++.payments-skeleton-filter { height: 58px; margin-top: 22px; }
++.payments-skeleton-table { height: 290px; margin-top: 18px; }
++@media (max-width: 1040px) {
++  .payments-filter-bar { grid-template-columns: minmax(200px, 1.5fr) repeat(2, minmax(110px, .8fr)) repeat(2, minmax(125px, .8fr)); }
++  .payments-filter-bar .filter-submit { grid-column: 4; }
++  .payments-filter-bar .clear-filters { grid-column: 5; grid-row: 2; justify-self: start; }
++}
++@media (max-width: 760px) {
++  .payments-main { padding-top: 38px; }
++  .payments-summary { gap: 12px; }
++  .payments-summary .summary-card { min-height: 116px; padding: 16px; }
++  .payments-workspace { padding: 20px; }
++  .payments-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .payments-filter-bar .search-field { grid-column: 1 / -1; }
++  .payments-filter-bar .filter-submit { grid-column: 1; }
++  .payments-filter-bar .clear-filters { grid-column: 2; grid-row: auto; align-self: center; }
++}
++@media (max-width: 820px) {
++  .payments-table { min-width: 0; }
++}
++@media (max-width: 480px) {
++  .payments-summary { grid-template-columns: 1fr; }
++  .payments-summary .summary-card { min-height: 0; padding: 15px 17px; }
++  .payments-summary .summary-card strong { font-size: 26px; }
++  .payments-workspace { padding: 16px; }
++  .payments-filter-bar { gap: 10px; }
++  .payments-filter-bar .filter-field input, .payments-filter-bar .filter-field select { font-size: 11px; }
++}
++@media (prefers-reduced-motion: reduce) {
++  .payments-table tbody tr { transition: none; }
++}
+diff --git a/app/static/css/reports/reports.css b/app/static/css/reports/reports.css
+new file mode 100644
+index 0000000..769619b
+--- /dev/null
++++ b/app/static/css/reports/reports.css
+@@ -0,0 +1,14 @@
++.reports-main { max-width: 1120px; }
++.report-filter { display: flex; align-items: end; gap: 14px; padding: 20px; }
++.report-filter .filter-field { min-width: 180px; }
++.report-filter .filter-field span { display: block; margin-bottom: 6px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
++.report-filter input { min-height: 42px; }
++.report-range { margin: 19px 0 11px; color: var(--muted); font-size: 12px; }
++.report-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
++.report-cards .summary-card { display: flex; min-height: 138px; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px solid var(--line); border-radius: 15px; background: #fff; box-shadow: 0 8px 24px rgb(15 23 42 / 3%); }
++.report-cards .summary-card > span { color: var(--muted); font-size: 12px; font-weight: 650; }
++.report-cards .summary-card > strong { color: var(--ink); font-size: 30px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
++.report-cards .summary-card small { line-height: 1.5; }
++.report-balance { border-color: #bfe7e8; background: #f2fcfc; }
++.report-note { max-width: 740px; margin-top: 17px; color: var(--muted); font-size: 12px; line-height: 1.6; }
++@media (max-width: 600px) { .report-filter { align-items: stretch; flex-direction: column; }.report-cards { grid-template-columns: 1fr; }.report-filter .filter-field { min-width: 0; } }
+diff --git a/app/static/css/services/services.css b/app/static/css/services/services.css
+new file mode 100644
+index 0000000..f6f6c9e
+--- /dev/null
++++ b/app/static/css/services/services.css
+@@ -0,0 +1,11 @@
++.services-main, .service-form-page { max-width: 1120px; }
++.services-workspace { padding: 23px; }
++.services-table .table-subline { max-width: 390px; white-space: normal; }
++.service-state { display: inline-flex; padding: 5px 9px; border-radius: 6px; background: #e8f8f2; color: #087f5b; font-size: 11px; font-weight: 700; }
++.service-state-inactive { background: #f1f5f9; color: #64748b; }
++.service-form-page { max-width: 850px; }
++.service-form-page .record-form { padding: 25px; }
++.service-form-page .checkbox-field { display: flex; align-items: center; gap: 10px; }
++.service-form-page .checkbox-field label { order: 2; margin: 0; }
++.service-form-page .checkbox-field input { order: 1; width: 18px; height: 18px; }
++@media (max-width: 760px) { .services-workspace { padding: 15px; }.service-form-page .record-form { padding: 17px; }.services-table { min-width: 0; } }
+diff --git a/app/templates/customers/customer_detail.html b/app/templates/customers/customer_detail.html
+index 0d39c17..08518f9 100644
+--- a/app/templates/customers/customer_detail.html
++++ b/app/templates/customers/customer_detail.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}{{ customer.name }} | Customers | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="customers" %}{% endblock %}
+ {% block content %}
+diff --git a/app/templates/customers/customer_form.html b/app/templates/customers/customer_form.html
+index 6da95fc..e0e344a 100644
+--- a/app/templates/customers/customer_form.html
++++ b/app/templates/customers/customer_form.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}{% if is_new %}Add customer{% else %}Edit customer{% endif %} | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="customers" %}{% endblock %}
+ {% block content %}
+diff --git a/app/templates/customers/customer_list.html b/app/templates/customers/customer_list.html
+index 68a7ce8..f729527 100644
+--- a/app/templates/customers/customer_list.html
++++ b/app/templates/customers/customer_list.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}Customers | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}
+ <div class="skeleton-frame app-skeleton customers-skeleton">
+     <span class="skeleton-block skeleton-brand"></span>
+diff --git a/app/templates/orders/order_detail.html b/app/templates/orders/order_detail.html
+index 4db8f5c..5b959d4 100644
+--- a/app/templates/orders/order_detail.html
++++ b/app/templates/orders/order_detail.html
+@@ -8,7 +8,7 @@
+ <main id="main-content" class="feature-main detail-page orders-main">
+     <a class="back-link" href="{% url 'orders:list' %}">← Back to orders</a>
+     {% for message in messages %}<div class="message success" role="status" aria-live="polite">{{ message }}</div>{% endfor %}
+-    <div class="page-heading order-detail-heading"><div><p class="eyebrow">Order record</p><h1>{{ order.order_number }}</h1><p>Created {{ order.created_at|date:"M j, Y · g:i A" }}</p></div><span class="status-badge status-{{ order.status|lower }}">{{ order.get_status_display }}</span></div>
++    <div class="page-heading order-detail-heading"><div><p class="eyebrow">Order record</p><h1>{{ order.order_number }}</h1><p>Created {{ order.created_at|date:"M j, Y · g:i A" }}</p></div><div class="detail-heading-actions"><span class="status-badge status-{{ order.status|lower }}">{{ order.get_status_display }}</span><a class="button secondary" href="{% url 'orders:edit' order.pk %}">Edit order</a></div></div>
+     <div class="detail-grid">
+         <section class="form-card detail-card">
+             <p class="section-kicker">Job details</p><h2>{{ order.service.name }}</h2>
+@@ -18,9 +18,11 @@
+         <section class="form-card detail-card payment-card">
+             <p class="section-kicker">Payment</p><h2>₱{{ order.total_price|floatformat:2 }}</h2>
+             <dl class="detail-list"><div><dt>Paid</dt><dd>₱{{ order.paid_total|floatformat:2 }}</dd></div><div><dt>Remaining</dt><dd>₱{{ order.remaining_display|floatformat:2 }}</dd></div><div><dt>Payment status</dt><dd><span class="payment-badge">{{ order.payment_label }}</span></dd></div></dl>
++            {% if order.remaining_display > 0 %}<a class="button primary payment-action" href="{% url 'payments:create' order.pk %}">Record payment</a>{% endif %}
+             {% if order.payments.all %}<div class="payment-history"><h3>Recorded payments</h3>{% for payment in order.payments.all %}<div><span>{{ payment.paid_at|date:"M j, Y" }}{% if payment.payment_method %} · {{ payment.payment_method }}{% endif %}</span><strong>₱{{ payment.amount|floatformat:2 }}</strong></div>{% endfor %}</div>{% endif %}
+         </section>
+     </div>
++    <section class="form-card history-card status-update-card"><p class="section-kicker">Production workflow</p><h2>Update status</h2><form method="post" class="status-update-form" action="{% url 'orders:detail' order.pk %}">{% csrf_token %}<div class="field"><label for="id_status">New status</label>{{ status_form.status }}<div class="field-error" role="alert">{{ status_form.status.errors }}</div></div><div class="field"><label for="id_note">Change note <span class="muted-copy">(optional)</span></label>{{ status_form.note }}<div class="field-error" role="alert">{{ status_form.note.errors }}</div></div><button class="button secondary" type="submit">Save status</button></form></section>
+     <section class="form-card history-card"><p class="section-kicker">Production record</p><h2>Status history</h2>{% if order.status_history.all %}<ol class="history-list">{% for event in order.status_history.all %}<li><span class="history-dot" aria-hidden="true"></span><div><strong>{{ event.get_to_status_display }}</strong><p>{{ event.changed_at|date:"M j, Y · g:i A" }}{% if event.changed_by %} · {{ event.changed_by.get_full_name|default:event.changed_by.username }}{% endif %}</p>{% if event.note %}<p>{{ event.note }}</p>{% endif %}</div></li>{% endfor %}</ol>{% else %}<p class="muted-copy">No status changes have been recorded yet.</p>{% endif %}</section>
+ </main>
+ {% endblock %}
+diff --git a/app/templates/orders/order_form.html b/app/templates/orders/order_form.html
+index b60464f..41155c3 100644
+--- a/app/templates/orders/order_form.html
++++ b/app/templates/orders/order_form.html
+@@ -1,13 +1,13 @@
+ {% extends "base.html" %}
+ {% load static %}
+-{% block title %}New order | PrintFlow{% endblock %}
++{% block title %}{% if order %}Edit order{% else %}New order{% endif %} | PrintFlow{% endblock %}
+ {% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="orders" %}{% endblock %}
+ {% block content %}
+ <main id="main-content" class="feature-main form-page orders-main">
+     <a class="back-link" href="{% url 'orders:list' %}">← Back to orders</a>
+-    <div class="page-heading"><div><p class="eyebrow">Production workspace</p><h1>New order</h1><p>Capture the job details and put it on the schedule.</p></div></div>
++    <div class="page-heading"><div><p class="eyebrow">Production workspace</p><h1>{% if order %}Edit order{% else %}New order{% endif %}</h1><p>{% if order %}Update the job details for {{ order.order_number }}.{% else %}Capture the job details and put it on the schedule.{% endif %}</p></div></div>
+     {% if not has_customers %}<div class="message message-info" role="status">Add a customer before creating an order. <a href="{% url 'customers:create' %}">Add customer</a></div>{% endif %}
+     {% if not has_services %}<div class="message message-info" role="status">No active print services are available. Ask a workspace admin to add a service before creating an order.</div>{% endif %}
+     <form method="post" class="form-card record-form">
+@@ -24,7 +24,7 @@
+             {% endfor %}
+         </div>
+         <p class="form-note">The order total is calculated from the selected service price and quantity.</p>
+-        <div class="form-actions"><a class="button secondary" href="{% url 'orders:list' %}">Cancel</a><button class="button primary" type="submit"{% if not has_customers or not has_services %} disabled{% endif %}>Create order <span aria-hidden="true">→</span></button></div>
++        <div class="form-actions"><a class="button secondary" href="{% if order %}{% url 'orders:detail' order.pk %}{% else %}{% url 'orders:list' %}{% endif %}">Cancel</a><button class="button primary" type="submit"{% if not has_customers or not has_services %} disabled{% endif %}>{% if order %}Save changes{% else %}Create order{% endif %} <span aria-hidden="true">→</span></button></div>
+     </form>
+ </main>
+ {% endblock %}
+diff --git a/app/templates/orders/order_list.html b/app/templates/orders/order_list.html
+index de7e6e9..34e831b 100644
+--- a/app/templates/orders/order_list.html
++++ b/app/templates/orders/order_list.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}Orders | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}?v=2">{% endblock %}
+ {% block skeleton %}
+ <div class="skeleton-frame app-skeleton orders-skeleton">
+     <span class="skeleton-block skeleton-brand"></span>
+diff --git a/app/templates/payments/payment_form.html b/app/templates/payments/payment_form.html
+new file mode 100644
+index 0000000..ff905a6
+--- /dev/null
++++ b/app/templates/payments/payment_form.html
+@@ -0,0 +1,21 @@
++{% extends "base.html" %}
++{% load static %}
++{% block title %}Record payment | PrintFlow{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}"><link rel="stylesheet" href="{% static 'css/payments/payments.css' %}">{% endblock %}
++{% block navigation %}{% include "shared/app_navigation.html" with nav_page="payments" %}{% endblock %}
++{% block content %}
++<main id="main-content" class="feature-main form-page orders-main">
++    <a class="back-link" href="{% url 'orders:detail' order.pk %}">← Back to {{ order.order_number }}</a>
++    <div class="page-heading"><div><p class="eyebrow">Payment register</p><h1>Record payment</h1><p>Apply a payment to {{ order.order_number }} for {{ order.customer.name }}.</p></div></div>
++    <div class="message message-info payment-balance-note" role="status">Remaining balance: <strong>₱{{ remaining|floatformat:2 }}</strong></div>
++    <form method="post" class="form-card record-form">
++        {% csrf_token %}
++        {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
++        <div class="form-grid">
++            {% for field in form %}<div class="field{% if field.name == 'note' %} full-field{% endif %}"><label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %}<span class="required-mark"> *</span>{% endif %}</label>{{ field }}<div id="id_{{ field.name }}-errors" class="field-error" role="alert">{% for error in field.errors %}{{ error }}{% endfor %}</div></div>{% endfor %}
++        </div>
++        <p class="form-note">Payments are saved with the current time and your account as the recorder.</p>
++        <div class="form-actions"><a class="button secondary" href="{% url 'orders:detail' order.pk %}">Cancel</a><button class="button primary" type="submit"{% if remaining <= 0 %} disabled{% endif %}>Save payment <span aria-hidden="true">→</span></button></div>
++    </form>
++</main>
++{% endblock %}
+diff --git a/app/templates/payments/payment_list.html b/app/templates/payments/payment_list.html
+new file mode 100644
+index 0000000..c12c6ad
+--- /dev/null
++++ b/app/templates/payments/payment_list.html
+@@ -0,0 +1,65 @@
++{% extends "base.html" %}
++{% load static %}
++{% block title %}Payments | PrintFlow{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/payments/payments.css' %}?v=1">{% endblock %}
++{% block skeleton %}
++<div class="skeleton-frame app-skeleton payments-skeleton">
++    <span class="skeleton-block skeleton-brand"></span>
++    <div class="skeleton-nav-row">{% for _ in "123456" %}<span class="skeleton-block"></span>{% endfor %}</div>
++    <div class="skeleton-page-heading"><div><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-page-copy"></span></div></div>
++    <div class="payments-skeleton-stats">{% for _ in "123" %}<span class="skeleton-block"></span>{% endfor %}</div>
++    <span class="skeleton-block payments-skeleton-filter"></span>
++    <span class="skeleton-block payments-skeleton-table"></span>
++</div>
++{% endblock %}
++{% block navigation %}{% include "shared/app_navigation.html" with nav_page="payments" %}{% endblock %}
++{% block content %}
++<main id="main-content" class="feature-main payments-main">
++    <div class="page-heading">
++        <div><p class="eyebrow">Finance overview</p><h1>Payments</h1><p>Review recorded payments and follow each one back to its order.</p></div>
++    </div>
++    <section class="payments-summary" aria-label="Payment summary">
++        <article class="summary-card"><span>Payment records</span><strong>{{ summary.count }}</strong><small>Matching the current view</small></article>
++        <article class="summary-card payment-total-card"><span>Total received</span><strong>₱{{ summary.amount|default:0|floatformat:2 }}</strong><small>Across matching records</small></article>
++        <article class="summary-card"><span>Orders covered</span><strong>{{ summary.orders }}</strong><small>With matching payments</small></article>
++    </section>
++    <section class="payments-workspace" aria-labelledby="payments-heading">
++        <div class="list-heading"><div><p class="section-kicker">Payment register</p><h2 id="payments-heading">All payments <span>{{ payments.paginator.count }}</span></h2></div></div>
++        <form class="payments-filter-bar" method="get" action="{% url 'payments:list' %}">
++            <label class="search-field"><span class="sr-only">Search payments</span><span class="search-icon" aria-hidden="true">⌕</span><input type="search" name="q" value="{{ search }}" placeholder="Search order, customer, method, or reference…" autocomplete="off"></label>
++            <label class="filter-field"><span>Status</span><select name="status"><option value="">All statuses</option>{% for value, label in status_choices %}<option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
++            <label class="filter-field date-filter"><span>From</span><input type="date" name="date_from" value="{{ date_from }}"></label>
++            <label class="filter-field date-filter"><span>To</span><input type="date" name="date_to" value="{{ date_to }}"></label>
++            <button class="button secondary filter-submit" type="submit">Apply filters</button>
++            {% if search or selected_status or date_from or date_to %}<a class="clear-filters" href="{% url 'payments:list' %}">Clear</a>{% endif %}
++        </form>
++        {% if date_error %}<p class="payment-filter-error" role="status">Enter valid dates to apply the date filters.</p>{% endif %}
++        {% if payments %}
++        <div class="table-wrap payments-table-wrap">
++            <table class="data-table payments-table">
++                <thead><tr><th scope="col">Payment</th><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Paid on</th><th scope="col">Method</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Recorded by</th></tr></thead>
++                <tbody>{% for payment in payments %}
++                    <tr>
++                        <td data-label="Payment"><strong>Payment #{{ payment.pk }}</strong>{% if payment.reference %}<small class="table-subline">Ref. {{ payment.reference }}</small>{% endif %}</td>
++                        <td data-label="Order"><a class="table-primary-link" href="{% url 'orders:detail' payment.order_id %}">{{ payment.order.order_number }}</a></td>
++                        <td data-label="Customer">{{ payment.order.customer.name }}</td>
++                        <td data-label="Paid on">{{ payment.paid_at|date:"M j, Y" }}<small class="table-subline">{{ payment.paid_at|date:"g:i A" }}</small></td>
++                        <td data-label="Method">{{ payment.payment_method|default:"—" }}</td>
++                        <td data-label="Amount" class="money-cell">₱{{ payment.amount|floatformat:2 }}</td>
++                        <td data-label="Status"><span class="payment-badge payment-record-status">{{ payment.payment_status|title }}</span></td>
++                        <td data-label="Recorded by">{{ payment.recorded_by.get_full_name|default:payment.recorded_by.username }}</td>
++                    </tr>
++                {% endfor %}</tbody>
++            </table>
++        </div>
++        {% else %}
++        <div class="empty-state payments-empty">
++            <span class="empty-mark" aria-hidden="true">₱</span>
++            {% if search or selected_status or date_from or date_to %}<h3>No matching payments</h3><p>Try a different search or clear the filters to review all recorded payments.</p><a class="button secondary" href="{% url 'payments:list' %}">Clear filters</a>
++            {% else %}<h3>No payments recorded</h3><p>Payments linked to orders will appear here when they are recorded.</p><a class="button secondary" href="{% url 'orders:list' %}">Review orders</a>{% endif %}
++        </div>
++        {% endif %}
++        {% if payments.has_other_pages %}<nav class="pagination" aria-label="Payment pages">{% if payments.has_previous %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ payments.previous_page_number }}">← Previous</a>{% endif %}<span>Page {{ payments.number }} of {{ payments.paginator.num_pages }}</span>{% if payments.has_next %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ payments.next_page_number }}">Next →</a>{% endif %}</nav>{% endif %}
++    </section>
++</main>
++{% endblock %}
+diff --git a/app/templates/reports/summary.html b/app/templates/reports/summary.html
+new file mode 100644
+index 0000000..2ee66c6
+--- /dev/null
++++ b/app/templates/reports/summary.html
+@@ -0,0 +1,20 @@
++{% extends "base.html" %}
++{% load static %}
++{% block title %}Reports | PrintFlow{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/reports/reports.css' %}?v=2">{% endblock %}
++{% block navigation %}{% include "shared/app_navigation.html" with nav_page="reports" %}{% endblock %}
++{% block content %}
++<main id="main-content" class="feature-main reports-main">
++    <div class="page-heading"><div><p class="eyebrow">Business summary</p><h1>Reports</h1><p>Review orders, completed work, and payments over a selected date range.</p></div></div>
++    <form class="form-card report-filter" method="get" action="{% url 'reports:summary' %}"><label class="filter-field"><span>From</span><input type="date" name="date_from" value="{{ date_from|date:'Y-m-d' }}"></label><label class="filter-field"><span>To</span><input type="date" name="date_to" value="{{ date_to|date:'Y-m-d' }}"></label><button class="button secondary" type="submit">Update report</button></form>
++    {% if date_error %}<p class="message message-info" role="status">The date range was invalid. Showing this month instead.</p>{% endif %}
++    <p class="report-range">Showing {{ date_from|date:"M j, Y" }} to {{ date_to|date:"M j, Y" }}</p>
++    <section class="report-cards" aria-label="Report summary">
++        <article class="summary-card"><span>Orders created</span><strong>{{ created.count }}</strong><small>₱{{ created.value|floatformat:2 }} total order value</small></article>
++        <article class="summary-card"><span>Completed transactions</span><strong>{{ completed.count }}</strong><small>₱{{ completed.value|floatformat:2 }} completed order value</small></article>
++        <article class="summary-card"><span>Payments received</span><strong>{{ payments.count }}</strong><small>₱{{ payments.value|floatformat:2 }} received in this period</small></article>
++        <article class="summary-card report-balance"><span>Outstanding balance</span><strong>₱{{ outstanding|floatformat:2 }}</strong><small>For orders created in this period</small></article>
++    </section>
++    <p class="report-note">Report values come from saved order and payment records. Outstanding balance is calculated per order and never falls below zero.</p>
++</main>
++{% endblock %}
+diff --git a/app/templates/services/service_form.html b/app/templates/services/service_form.html
+new file mode 100644
+index 0000000..0efca48
+--- /dev/null
++++ b/app/templates/services/service_form.html
+@@ -0,0 +1,17 @@
++{% extends "base.html" %}
++{% load static %}
++{% block title %}{% if service %}Edit service{% else %}Add service{% endif %} | PrintFlow{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/services/services.css' %}">{% endblock %}
++{% block navigation %}{% include "shared/app_navigation.html" with nav_page="services" %}{% endblock %}
++{% block content %}
++<main id="main-content" class="feature-main service-form-page">
++    <a class="back-link" href="{% url 'services:list' %}">← Back to services</a>
++    <div class="page-heading"><div><p class="eyebrow">Shop setup</p><h1>{% if service %}Edit service{% else %}Add a service{% endif %}</h1><p>Set the catalog details and default price for new orders.</p></div></div>
++    <form method="post" class="form-card record-form">
++        {% csrf_token %}{% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
++        <div class="form-grid">{% for field in form %}<div class="field{% if field.name == 'description' %} full-field{% endif %}{% if field.name == 'is_active' %} checkbox-field{% endif %}"><label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %}<span class="required-mark"> *</span>{% endif %}</label>{{ field }}<div id="id_{{ field.name }}-errors" class="field-error" role="alert">{% for error in field.errors %}{{ error }}{% endfor %}</div></div>{% endfor %}</div>
++        <p class="form-note">Inactive services remain on historical orders and can be reactivated at any time.</p>
++        <div class="form-actions"><a class="button secondary" href="{% url 'services:list' %}">Cancel</a><button class="button primary" type="submit">{% if service %}Save changes{% else %}Add service{% endif %} <span aria-hidden="true">→</span></button></div>
++    </form>
++</main>
++{% endblock %}
+diff --git a/app/templates/services/service_list.html b/app/templates/services/service_list.html
+new file mode 100644
+index 0000000..334a346
+--- /dev/null
++++ b/app/templates/services/service_list.html
+@@ -0,0 +1,15 @@
++{% extends "base.html" %}
++{% load static %}
++{% block title %}Services | PrintFlow{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/services/services.css' %}">{% endblock %}
++{% block navigation %}{% include "shared/app_navigation.html" with nav_page="services" %}{% endblock %}
++{% block content %}
++<main id="main-content" class="feature-main services-main">
++    {% for message in messages %}<div class="message success" role="status">{{ message }}</div>{% endfor %}
++    <div class="page-heading"><div><p class="eyebrow">Shop setup</p><h1>Print services</h1><p>Manage the services and unit prices used to build new orders.</p></div><a class="button primary" href="{% url 'services:create' %}">Add service <span aria-hidden="true">+</span></a></div>
++    <section class="services-workspace form-card" aria-labelledby="services-heading">
++        <div class="list-heading"><div><p class="section-kicker">Service catalog</p><h2 id="services-heading">Available services <span>{{ services|length }}</span></h2></div></div>
++        {% if services %}<div class="table-wrap"><table class="data-table services-table"><thead><tr><th scope="col">Service</th><th scope="col">Category</th><th scope="col">Unit price</th><th scope="col">Availability</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>{% for service in services %}<tr><td data-label="Service"><strong>{{ service.name }}</strong>{% if service.description %}<small class="table-subline">{{ service.description|truncatechars:100 }}</small>{% endif %}</td><td data-label="Category">{{ service.category|default:"—" }}</td><td data-label="Unit price" class="money-cell">₱{{ service.price|floatformat:2 }}</td><td data-label="Availability"><span class="service-state{% if not service.is_active %} service-state-inactive{% endif %}">{% if service.is_active %}Active{% else %}Inactive{% endif %}</span></td><td data-label="Actions"><a class="row-action" href="{% url 'services:edit' service.pk %}">Edit <span aria-hidden="true">→</span></a></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><span class="empty-mark" aria-hidden="true">▤</span><h3>No services yet</h3><p>Add the print products your shop offers. Only active services appear on new orders.</p><a class="button primary" href="{% url 'services:create' %}">Add first service</a></div>{% endif %}
++    </section>
++</main>
++{% endblock %}
+diff --git a/app/templates/shared/app_navigation.html b/app/templates/shared/app_navigation.html
+index c4f5f8e..26ae9da 100644
+--- a/app/templates/shared/app_navigation.html
++++ b/app/templates/shared/app_navigation.html
+@@ -8,6 +8,9 @@
+         {% if user.is_authenticated %}
+             <a{% if nav_page == 'dashboard' %} class="active"{% endif %} href="{% url 'dashboard:dashboard' %}">Dashboard</a>
+             <a{% if nav_page == 'orders' %} class="active"{% endif %} href="{% url 'orders:list' %}">Orders</a>
++            <a{% if nav_page == 'payments' %} class="active"{% endif %} href="{% url 'payments:list' %}">Payments</a>
++            <a{% if nav_page == 'services' %} class="active"{% endif %} href="{% url 'services:list' %}">Services</a>
++            <a{% if nav_page == 'reports' %} class="active"{% endif %} href="{% url 'reports:summary' %}">Reports</a>
+             <a{% if nav_page == 'customers' %} class="active"{% endif %} href="{% url 'customers:list' %}">Customers</a>
+             <a{% if nav_page == 'profile' %} class="active"{% endif %} href="{% url 'profile:profile' %}">Profile</a>
+             <a{% if nav_page == 'settings' %} class="active"{% endif %} href="{% url 'user_settings:settings' %}">Settings</a>

@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.customers.models import Customer
@@ -26,7 +26,12 @@ class PaymentStatus(models.TextChoices):
 class PrintService(models.Model):
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField(blank=True)
-    price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
     category = models.CharField(max_length=50, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -34,6 +39,12 @@ class PrintService(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(price__gte=Decimal("0.00")),
+                name="print_service_price_nonnegative",
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -79,6 +90,16 @@ class Order(models.Model):
 
     class Meta:
         ordering = ["deadline", "created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(total_price__gte=Decimal("0.00")),
+                name="order_total_price_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=Q(quantity__gt=0),
+                name="order_quantity_positive",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.order_number} - {self.customer}"

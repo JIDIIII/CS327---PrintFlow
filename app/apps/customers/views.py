@@ -1,8 +1,10 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Subquery
 from django.shortcuts import get_object_or_404, redirect, render
+
+from apps.orders.models import Order
 
 from .forms import CustomerForm
 from .models import Customer
@@ -18,7 +20,11 @@ def _initials(name):
 @login_required
 def customer_list(request):
     search = request.GET.get("q", "").strip()
+    has_orders = request.GET.get("has_orders") == "1"
     customers = Customer.objects.annotate(order_count=Count("orders", distinct=True)).order_by("name", "pk")
+    if has_orders:
+        customer_ids_with_orders = Order.objects.order_by().values("customer_id")
+        customers = customers.filter(pk__in=Subquery(customer_ids_with_orders))
     if search:
         customers = customers.filter(
             Q(name__icontains=search)
@@ -39,6 +45,7 @@ def customer_list(request):
             "customers": page_obj,
             "total_customers": Customer.objects.count(),
             "search": search,
+            "has_orders": has_orders,
         },
     )
 

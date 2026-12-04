@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from datetime import timedelta
 from decimal import Decimal
 from django.test import TestCase
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -62,3 +63,39 @@ class ProtectedPageTests(TestCase):
         self.assertEqual(response.context["summary"]["total"], 1)
         self.assertEqual(response.context["summary"]["in_progress"], 1)
         self.assertEqual(response.context["customer_count"], 1)
+
+    @override_settings(PRINTFLOW_DUE_SOON_DAYS=7)
+    def test_dashboard_deadline_window_and_counts_follow_active_statuses(self):
+        user = get_user_model().objects.create_user(username="deadlineoperator")
+        customer = Customer.objects.create(name="Deadline Customer")
+        service = PrintService.objects.create(name="Deadline print")
+
+        def make_order(number, days, status):
+            return Order.objects.create(
+                order_number=number,
+                customer=customer,
+                service=service,
+                size="A4",
+                quantity=1,
+                total_price=Decimal("10.00"),
+                deadline=timezone.now() + timedelta(days=days),
+                status=status,
+                created_by=user,
+            )
+
+        due_soon = make_order("PF-DUE001", 3, OrderStatus.IN_PROGRESS)
+        make_order("PF-FUTURE1", 9, OrderStatus.READY_FOR_PICKUP)
+        overdue = make_order("PF-LATE001", -1, OrderStatus.PENDING)
+        make_order("PF-DONE001", -2, OrderStatus.COMPLETED)
+        make_order("PF-CANCEL1", -3, OrderStatus.CANCELLED)
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("dashboard:dashboard"))
+
+        self.assertEqual(response.context["summary"]["ongoing"], 2)
+        self.assertEqual(response.context["summary"]["completed"], 1)
+        self.assertEqual(response.context["summary"]["overdue"], 1)
+        self.assertEqual(response.context["due_soon_days"], 7)
+        self.assertEqual([order.pk for order in response.context["upcoming_deadlines"]], [due_soon.pk])
+        self.assertEqual([order.pk for order in response.context["overdue_orders"]], [overdue.pk])
+        self.assertContains(response, "Due in the next 7 days")

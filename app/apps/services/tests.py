@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
@@ -33,3 +34,24 @@ class ServiceManagementTests(TestCase):
         self.client.logout()
         response = self.client.get(reverse("services:list"))
         self.assertEqual(response.status_code, 302)
+
+    def test_negative_service_price_is_rejected_server_side(self):
+        response = self.client.post(
+            reverse("services:create"),
+            {
+                "name": "Invalid price service",
+                "category": "Test",
+                "description": "Should not be saved",
+                "price": "-1.00",
+                "is_active": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("price", response.context["form"].errors)
+        self.assertFalse(PrintService.objects.filter(name="Invalid price service").exists())
+
+    def test_database_rejects_negative_service_prices(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                PrintService.objects.create(name="Invalid stored price", price=Decimal("-0.01"))

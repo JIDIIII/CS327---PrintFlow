@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.admin.sites import AdminSite
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -11,6 +12,7 @@ from django.utils import timezone
 from apps.customers.models import Customer
 from apps.payments.models import Payment
 
+from .admin import OrderAdmin
 from .models import Order, OrderItem, OrderStatus, OrderStatusHistory, PrintService
 
 
@@ -70,6 +72,79 @@ class OrdersPageTests(TestCase):
         )
         self.assertContains(response, "No matching orders")
 
+    def test_service_and_deadline_filters_combine_with_search_and_status(self):
+        other_service = PrintService.objects.create(name="Large format", price=Decimal("20.00"))
+        other_order = Order.objects.create(
+            order_number="PF-ORDER0002",
+            customer=self.customer,
+            service=other_service,
+            size="A2",
+            quantity=1,
+            total_price=Decimal("20.00"),
+            deadline=timezone.now() + timedelta(days=12),
+            created_by=self.user,
+        )
+        deadline_day = (timezone.localdate() + timedelta(days=1)).isoformat()
+        through_day = (timezone.localdate() + timedelta(days=4)).isoformat()
+
+        response = self.client.get(
+            reverse("orders:list"),
+            {
+                "q": "Morgan",
+                "status": OrderStatus.PENDING,
+                "service": str(self.service.pk),
+                "date_from": deadline_day,
+                "date_to": through_day,
+            },
+        )
+
+        results = list(response.context["orders"].object_list)
+        self.assertEqual([order.pk for order in results], [self.order.pk])
+        self.assertNotIn(other_order.pk, [order.pk for order in results])
+
+    def test_order_history_keeps_only_completed_and_cancelled_orders(self):
+        completed = Order.objects.create(
+            order_number="PF-HISTORY001",
+            customer=self.customer,
+            service=self.service,
+            size="A4",
+            quantity=1,
+            total_price=Decimal("12.50"),
+            deadline=timezone.now() + timedelta(days=1),
+            status=OrderStatus.COMPLETED,
+            created_by=self.user,
+        )
+        cancelled = Order.objects.create(
+            order_number="PF-HISTORY002",
+            customer=self.customer,
+            service=self.service,
+            size="A4",
+            quantity=1,
+            total_price=Decimal("12.50"),
+            deadline=timezone.now() + timedelta(days=1),
+            status=OrderStatus.CANCELLED,
+            created_by=self.user,
+        )
+
+        response = self.client.get(reverse("orders:history"), {"q": "Morgan"})
+
+        visible_ids = {order.pk for order in response.context["orders"].object_list}
+        self.assertEqual(visible_ids, {completed.pk, cancelled.pk})
+        self.assertContains(response, "Order history")
+        self.assertNotContains(response, self.order.order_number)
+
+    def test_admin_status_changes_create_an_audit_event(self):
+        self.order.status = OrderStatus.COMPLETED
+        request = type("Request", (), {"user": self.user})()
+        order_admin = OrderAdmin(Order, AdminSite())
+
+        order_admin.save_model(request, self.order, form=None, change=True)
+
+        event = self.order.status_history.get()
+        self.assertEqual(event.from_status, OrderStatus.PENDING)
+        self.assertEqual(event.to_status, OrderStatus.COMPLETED)
+        self.assertEqual(event.changed_by, self.user)
+
     def test_empty_orders_state_and_zero_summary(self):
         Order.objects.all().delete()
         response = self.client.get(reverse("orders:list"))
@@ -123,6 +198,24 @@ class OrdersPageTests(TestCase):
             1,
         )
 
+    def test_zero_quantity_is_rejected_when_creating_an_order(self):
+        deadline = (timezone.now() + timedelta(days=4)).strftime("%Y-%m-%dT%H:%M")
+        response = self.client.post(
+            reverse("orders:create"),
+            {
+                "customer": self.customer.pk,
+                "service": self.service.pk,
+                "size": "A4",
+                "quantity": "0",
+                "deadline": deadline,
+                "special_instructions": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("quantity", response.context["form"].errors)
+        self.assertEqual(Order.objects.count(), 1)
+
     def test_order_can_be_edited_without_changing_its_number_or_status_history(self):
         deadline = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M")
         response = self.client.post(
@@ -157,6 +250,29 @@ class OrdersPageTests(TestCase):
         self.assertEqual(event.to_status, OrderStatus.IN_PROGRESS)
         self.assertEqual(event.changed_by, self.user)
         self.assertEqual(event.note, "Production started")
+
+    def test_order_can_move_through_every_required_status_with_history(self):
+        statuses = [
+            OrderStatus.IN_PROGRESS,
+            OrderStatus.READY_FOR_PICKUP,
+            OrderStatus.COMPLETED,
+            OrderStatus.CANCELLED,
+        ]
+        for status in statuses:
+            response = self.client.post(
+                reverse("orders:detail", args=[self.order.pk]),
+                {"status": status, "note": f"Moved to {status.label}"},
+            )
+            self.assertRedirects(response, reverse("orders:detail", args=[self.order.pk]))
+            self.order.refresh_from_db()
+            self.assertEqual(self.order.status, status)
+            if status == OrderStatus.COMPLETED:
+                self.assertIsNotNone(self.order.completed_at)
+
+        events = list(self.order.status_history.order_by("id"))
+        self.assertEqual([event.to_status for event in events], statuses)
+        self.assertTrue(all(event.changed_by == self.user for event in events))
+        self.assertIsNone(self.order.completed_at)
 
     def test_orders_require_login_and_detail_does_not_expose_an_unknown_id(self):
         self.client.logout()

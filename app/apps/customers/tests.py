@@ -57,6 +57,20 @@ class CustomersPageTests(TestCase):
         self.assertContains(response, "No customers yet")
         self.assertEqual(response.context["total_customers"], 0)
 
+    def test_customers_with_orders_subquery_excludes_customers_without_orders(self):
+        customer_without_orders = Customer.objects.create(
+            name="Taylor Quinn",
+            email="taylor@example.com",
+        )
+
+        response = self.client.get(reverse("customers:list"), {"has_orders": "1"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Customers with orders")
+        names = [customer.name for customer in response.context["customers"]]
+        self.assertEqual(names, ["Jamie Rivera"])
+        self.assertNotIn(customer_without_orders.name, names)
+
     def test_customer_create_detail_and_edit_use_existing_model(self):
         response = self.client.post(
             reverse("customers:create"),

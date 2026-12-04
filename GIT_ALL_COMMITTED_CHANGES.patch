@@ -1,0 +1,359 @@
+diff --git a/app/apps/payments/urls.py b/app/apps/payments/urls.py
+new file mode 100644
+index 0000000..b97e132
+--- /dev/null
++++ b/app/apps/payments/urls.py
+@@ -0,0 +1,10 @@
++from django.urls import path
++
++from . import views
++
++
++app_name = "payments"
++
++urlpatterns = [
++    path("", views.payment_list, name="list"),
++]
+diff --git a/app/apps/payments/views.py b/app/apps/payments/views.py
+index 91ea44a..c7c2d02 100644
+--- a/app/apps/payments/views.py
++++ b/app/apps/payments/views.py
+@@ -1,3 +1,73 @@
++from datetime import date
++
++from django.contrib.auth.decorators import login_required
++from django.core.paginator import Paginator
++from django.db.models import Count, Q, Sum
+ from django.shortcuts import render
+ 
+-# Create your views here.
++from .models import Payment
++
++
++def _parse_date(value):
++    try:
++        return date.fromisoformat(value)
++    except (TypeError, ValueError):
++        return None
++
++
++@login_required
++def payment_list(request):
++    payments = Payment.objects.select_related(
++        "order", "order__customer", "recorded_by"
++    )
++
++    search = request.GET.get("q", "").strip()[:100]
++    selected_status = request.GET.get("status", "").strip()[:50]
++    date_from = request.GET.get("date_from", "").strip()[:10]
++    date_to = request.GET.get("date_to", "").strip()[:10]
++    parsed_from = _parse_date(date_from)
++    parsed_to = _parse_date(date_to)
++
++    status_values = sorted(
++        set(Payment.objects.order_by().values_list("payment_status", flat=True))
++    )
++    status_choices = [(value, value.replace("_", " ").title()) for value in status_values]
++    if selected_status not in status_values:
++        selected_status = ""
++
++    if search:
++        payments = payments.filter(
++            Q(order__order_number__icontains=search)
++            | Q(order__customer__name__icontains=search)
++            | Q(payment_method__icontains=search)
++            | Q(payment_status__icontains=search)
++            | Q(reference__icontains=search)
++        )
++    if selected_status:
++        payments = payments.filter(payment_status=selected_status)
++    if parsed_from:
++        payments = payments.filter(paid_at__date__gte=parsed_from)
++    if parsed_to:
++        payments = payments.filter(paid_at__date__lte=parsed_to)
++
++    summary = payments.aggregate(
++        count=Count("pk"),
++        amount=Sum("amount"),
++        orders=Count("order_id", distinct=True),
++    )
++    page = Paginator(payments, 10).get_page(request.GET.get("page"))
++
++    return render(
++        request,
++        "payments/payment_list.html",
++        {
++            "payments": page,
++            "summary": summary,
++            "search": search,
++            "status_choices": status_choices,
++            "selected_status": selected_status,
++            "date_from": date_from,
++            "date_to": date_to,
++            "date_error": bool((date_from and not parsed_from) or (date_to and not parsed_to)),
++        },
++    )
+diff --git a/app/config/urls.py b/app/config/urls.py
+index 78cc681..7712a21 100644
+--- a/app/config/urls.py
++++ b/app/config/urls.py
+@@ -25,6 +25,7 @@ urlpatterns = [
+     path("settings/", include("apps.user_settings.urls")),
+     path("dashboard/", include("apps.dashboard.urls")),
+     path("orders/", include("apps.orders.urls")),
++    path("payments/", include("apps.payments.urls")),
+     path("customers/", include("apps.customers.urls")),
+     path("", include("apps.home.urls")),
+ ]
+diff --git a/app/static/css/customers/customers.css b/app/static/css/customers/customers.css
+index b244aff..928395d 100644
+--- a/app/static/css/customers/customers.css
++++ b/app/static/css/customers/customers.css
+@@ -1,11 +1,27 @@
+ .customers-main { animation: fade-up 340ms ease both; }
++.customers-main .record-form { padding: 25px; }
++.customers-main .record-form .field { margin-bottom: 16px; }
++.customers-main .record-form .form-actions { margin-top: 17px; }
++.customers-main .history-card { margin-top: 15px; padding: 21px; }
++.customer-detail-grid .detail-list { display: grid; gap: 0; margin: 0; }
++.customer-detail-grid .detail-list > div { display: grid; grid-template-columns: 135px minmax(0, 1fr); gap: 15px; padding: 12px 0; border-top: 1px solid var(--line); }
++.customer-detail-grid .detail-list dt { color: var(--muted); font-size: 12px; }
++.customer-detail-grid .detail-list dd { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
++.customers-workspace { padding: 21px; }
++.customers-workspace .list-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 15px; }
++.customers-workspace .list-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; line-height: 1.25; }
++.customers-workspace .list-heading h2 span { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
++.customer-search .search-field { position: relative; display: flex; min-width: 0; }
++.customer-search .search-field input { min-height: 44px; padding-left: 36px; }
++.customer-search .search-icon { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); font-size: 20px; pointer-events: none; }
++.customer-search .clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }
+ .customer-skeleton-summary { height: 94px; margin-top: 22px; }.skeleton-customer-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) 100px; gap: 10px; width: min(490px, 100%); margin: 17px 0 14px; }.skeleton-customer-toolbar .skeleton-block { height: 40px; }.skeleton-customer-table { overflow: hidden; border: 1px solid var(--line); border-radius: 11px; padding: 7px 14px; background: var(--panel); }.skeleton-customer-row { display: grid; grid-template-columns: 1.5fr 1fr 1.2fr .5fr .7fr .6fr; align-items: center; gap: 13px; min-height: 56px; border-bottom: 1px solid var(--line); }.skeleton-customer-row:last-child { border-bottom: 0; }.skeleton-customer-row .skeleton-block { width: 85%; height: 11px; }.skeleton-customer-row .skeleton-customer-name { height: 18px; }.skeleton-customer-head { min-height: 39px; }.skeleton-customer-head .skeleton-block { width: 65%; height: 8px; }
+ .customer-summary { display: flex; align-items: center; gap: 18px; margin-bottom: 17px; }.customer-summary .summary-card { width: 215px; min-height: 104px; }.customer-summary .summary-card strong { margin-top: 11px; }.customer-summary > p { max-width: 400px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+ .customer-summary .summary-card { padding: 14px; }.customer-summary .summary-card > span, .customer-summary .summary-card > small { display: block; color: var(--muted); font-size: 10px; }.customer-summary .summary-card strong { display: block; margin: 11px 0 5px; font-size: 25px; font-variant-numeric: tabular-nums; }
+-.customer-search { display: flex; align-items: center; gap: 8px; width: min(490px, 100%); }.customer-search .search-field { flex: 1; }.customer-search .button { min-height: 41px; }.customer-table { min-width: 720px; }.customer-table td { white-space: nowrap; }.customer-table td:first-child, .customer-table td:nth-child(3) { white-space: normal; }.customer-table td:nth-child(3) a { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }.customer-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.customer-avatar { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line)); border-radius: 12px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 12px; font-weight: 800; }.customer-avatar-large { width: 58px; height: 58px; border-radius: 17px; font-size: 18px; }.order-count { display: inline-grid; place-items: center; min-width: 26px; height: 25px; padding: 0 7px; border-radius: 7px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 11px; font-weight: 750; }.row-actions { display: flex; align-items: center; gap: 12px; }
++.customer-search { display: flex; align-items: center; gap: 8px; width: min(490px, 100%); }.customer-search .search-field { flex: 1; }.customer-search .button { min-height: 44px; }.customer-table { min-width: 720px; }.customer-table td { white-space: nowrap; }.customer-table td:first-child, .customer-table td:nth-child(3) { white-space: normal; }.customer-table td:nth-child(3) a { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }.customer-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.customer-avatar { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line)); border-radius: 12px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 12px; font-weight: 800; }.customer-avatar-large { width: 58px; height: 58px; border-radius: 17px; font-size: 18px; }.order-count { display: inline-grid; place-items: center; min-width: 26px; height: 25px; padding: 0 7px; border-radius: 7px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 11px; font-weight: 750; }.row-actions { display: flex; align-items: center; gap: 12px; }
+ .customer-detail-heading { align-items: center; }.customer-title { display: flex; align-items: center; gap: 14px; }.customer-title h1 { overflow-wrap: anywhere; }.customer-detail-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, .7fr); gap: 15px; }.customer-detail-grid .detail-card { padding: 22px; }.customer-order-summary { display: flex; flex-direction: column; align-items: flex-start; }.customer-order-summary h2 { margin-bottom: 8px; font-size: 28px; }.customer-order-summary p:not(.section-kicker) { margin: 0 0 18px; color: var(--muted); font-size: 12px; }.customer-order-summary .button { margin-top: auto; }.customer-detail-grid .detail-list dd { line-height: 1.5; }.history-card .panel-heading { margin-bottom: 14px; }
+ @keyframes fade-up { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+ @media (max-width: 820px) { .customer-detail-grid { grid-template-columns: 1fr; }.customer-search { width: 100%; }.customers-workspace .list-heading { align-items: stretch; flex-direction: column; } }
+-@media (max-width: 620px) { .customer-summary { align-items: stretch; flex-direction: column; }.customer-summary .summary-card { width: 100%; }.customer-table { min-width: 0; }.customer-search { flex-wrap: wrap; }.customer-search .search-field { flex: 1 1 100%; }.customer-search .button { flex: 1; }.customer-search .clear-filters { padding: 8px; }.customer-detail-heading { align-items: flex-start; }.customer-title { align-items: flex-start; }.customer-avatar-large { width: 48px; height: 48px; }.customer-detail-grid .detail-card { padding: 16px; } }
++@media (max-width: 620px) { .customer-summary { align-items: stretch; flex-direction: column; }.customer-summary .summary-card { width: 100%; }.customer-table { min-width: 0; }.customer-search { flex-wrap: wrap; }.customer-search .search-field { flex: 1 1 100%; }.customer-search .button { flex: 1; }.customer-search .clear-filters { padding: 8px; }.customer-detail-heading { align-items: flex-start; }.customer-title { align-items: flex-start; }.customer-avatar-large { width: 48px; height: 48px; }.customer-detail-grid .detail-card { padding: 16px; }.customer-detail-grid .detail-list > div { grid-template-columns: 105px minmax(0, 1fr); }.customers-main .record-form { padding: 17px; }.customers-main .history-card { padding: 16px; } }
+ @media (max-width: 760px) { .skeleton-customer-table { padding: 7px; }.skeleton-customer-head { display: none; }.skeleton-customer-row:not(.skeleton-customer-head) { grid-template-columns: 1fr 1fr; gap: 8px 12px; min-height: 0; margin-bottom: 8px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; }.skeleton-customer-row:not(.skeleton-customer-head) .skeleton-block { width: 88%; }.skeleton-customer-row .skeleton-customer-name { grid-column: 1 / -1; width: 65%; height: 16px; }.skeleton-page-heading { align-items: flex-start; flex-direction: column; }.skeleton-page-heading .skeleton-button { flex-basis: 38px; width: 132px; } }
+ @media (prefers-reduced-motion: reduce) { .customers-main { animation: none; } }
+diff --git a/app/static/css/orders/orders.css b/app/static/css/orders/orders.css
+index d98b443..7ef2a5a 100644
+--- a/app/static/css/orders/orders.css
++++ b/app/static/css/orders/orders.css
+@@ -7,7 +7,7 @@
+ .orders-workspace, .customers-workspace { padding: 21px; }.list-heading { margin-bottom: 15px; }.list-heading h2 span { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+ .filter-bar { display: grid; grid-template-columns: minmax(210px, 1fr) 170px 132px 132px auto auto; align-items: end; gap: 9px; margin-bottom: 16px; }
+ .search-field { position: relative; display: flex; min-width: 0; }.search-field input { padding-left: 36px; }.search-icon { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); font-size: 20px; pointer-events: none; }
+-.filter-field { display: grid; gap: 5px; min-width: 0; }.filter-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.filter-field input, .filter-field select, .search-field input { min-height: 41px; font-size: 12px; }.filter-submit { min-height: 41px; padding-inline: 12px; white-space: nowrap; }.clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }.clear-filters:hover { color: var(--primary-deep); }
++.filter-field { display: grid; gap: 5px; min-width: 0; }.filter-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.filter-field input, .filter-field select, .search-field input { min-height: 44px; font-size: 12px; }.filter-submit { min-height: 44px; padding-inline: 12px; white-space: nowrap; }.clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }.clear-filters:hover { color: var(--primary-deep); }
+ .order-table { min-width: 940px; }.order-table td { white-space: nowrap; }.order-table td:first-child, .order-table td:nth-child(2), .order-table td:nth-child(3) { white-space: normal; }.overdue-date { color: var(--danger) !important; font-weight: 750; }.row-action { display: inline-flex; align-items: center; gap: 5px; color: var(--primary-deep); font-size: 11px; font-weight: 750; text-decoration: none !important; white-space: nowrap; }.row-action span { transition: transform 140ms ease; }.row-action:hover span { transform: translateX(3px); }
+ .orders-empty, .customers-empty { min-height: 275px; }.form-page { max-width: 850px; }.record-form { padding: 25px; }.record-form .field { margin-bottom: 16px; }.record-form .form-note { margin: 0; padding-top: 13px; border-top: 1px solid var(--line); }.record-form .form-actions { margin-top: 17px; }
+ .detail-page .page-heading { align-items: center; }.order-detail-heading .status-badge { font-size: 12px; padding: 7px 11px; }
+diff --git a/app/static/css/payments/payments.css b/app/static/css/payments/payments.css
+new file mode 100644
+index 0000000..dc63b80
+--- /dev/null
++++ b/app/static/css/payments/payments.css
+@@ -0,0 +1,64 @@
++.payments-main { padding-top: 52px; }
++.payments-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 28px; }
++.payments-summary .summary-card { display: grid; align-content: start; gap: 7px; min-height: 132px; padding: 20px 22px; }
++.payments-summary .summary-card > span { color: var(--muted); font-size: 12px; font-weight: 700; }
++.payments-summary .summary-card strong { font-size: clamp(24px, 2.6vw, 32px); line-height: 1.1; letter-spacing: -.035em; }
++.payments-summary .summary-card small { color: var(--muted); font-size: 11px; }
++.payment-total-card { background: linear-gradient(135deg, var(--soft-cyan), var(--panel) 76%); }
++.payments-workspace { overflow: hidden; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-card); }
++.payments-workspace .list-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
++.payments-workspace .section-kicker { margin-bottom: 5px; }
++.payments-workspace h2 { margin: 0; font-size: 20px; line-height: 1.25; letter-spacing: -.025em; }
++.payments-workspace h2 span { display: inline-grid; place-items: center; min-width: 26px; min-height: 24px; margin-left: 5px; padding: 2px 7px; border-radius: 7px; color: var(--muted); background: var(--panel-soft); font-size: 11px; vertical-align: 2px; }
++.payments-filter-bar { display: grid; grid-template-columns: minmax(220px, 1.7fr) minmax(120px, .8fr) minmax(130px, .8fr) minmax(130px, .8fr) auto auto; align-items: end; gap: 12px; margin-bottom: 18px; }
++.payments-filter-bar .search-field { position: relative; display: block; min-width: 0; }
++.payments-filter-bar .search-field input { min-height: 44px; padding-left: 39px; }
++.payments-filter-bar .search-icon { position: absolute; z-index: 1; top: 50%; left: 13px; color: var(--muted); font-size: 20px; line-height: 1; transform: translateY(-55%); pointer-events: none; }
++.payments-filter-bar .filter-field { display: grid; gap: 5px; min-width: 0; }
++.payments-filter-bar .filter-field > span { font-size: 11px; }
++.payments-filter-bar .filter-field input, .payments-filter-bar .filter-field select { min-height: 44px; padding: 8px 10px; font-size: 12px; }
++.payments-filter-bar .filter-submit { min-height: 44px; padding-inline: 14px; white-space: nowrap; }
++.payments-filter-bar .clear-filters { align-self: center; color: var(--muted); font-size: 12px; font-weight: 700; text-decoration: none; }
++.payments-filter-bar .clear-filters:hover { color: var(--primary-deep); }
++.payment-filter-error { margin: -5px 0 14px; color: var(--danger); font-size: 12px; }
++.payments-table-wrap { border-radius: 11px; }
++.payments-table { min-width: 900px; }
++.payments-table th { padding-block: 12px; }
++.payments-table td { padding: 13px 12px; font-size: 12px; }
++.payments-table td strong { font-weight: 700; }
++.payments-table .money-cell { font-weight: 750; white-space: nowrap; }
++.payment-record-status { text-transform: capitalize; }
++.payments-empty { padding-block: 44px; }
++.payments-skeleton-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 28px; }
++.payments-skeleton-stats .skeleton-block { height: 112px; }
++.payments-skeleton-filter { height: 58px; margin-top: 22px; }
++.payments-skeleton-table { height: 290px; margin-top: 18px; }
++@media (max-width: 1040px) {
++  .payments-filter-bar { grid-template-columns: minmax(200px, 1.5fr) repeat(2, minmax(110px, .8fr)) repeat(2, minmax(125px, .8fr)); }
++  .payments-filter-bar .filter-submit { grid-column: 4; }
++  .payments-filter-bar .clear-filters { grid-column: 5; grid-row: 2; justify-self: start; }
++}
++@media (max-width: 760px) {
++  .payments-main { padding-top: 38px; }
++  .payments-summary { gap: 12px; }
++  .payments-summary .summary-card { min-height: 116px; padding: 16px; }
++  .payments-workspace { padding: 20px; }
++  .payments-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .payments-filter-bar .search-field { grid-column: 1 / -1; }
++  .payments-filter-bar .filter-submit { grid-column: 1; }
++  .payments-filter-bar .clear-filters { grid-column: 2; grid-row: auto; align-self: center; }
++}
++@media (max-width: 820px) {
++  .payments-table { min-width: 0; }
++}
++@media (max-width: 480px) {
++  .payments-summary { grid-template-columns: 1fr; }
++  .payments-summary .summary-card { min-height: 0; padding: 15px 17px; }
++  .payments-summary .summary-card strong { font-size: 26px; }
++  .payments-workspace { padding: 16px; }
++  .payments-filter-bar { gap: 10px; }
++  .payments-filter-bar .filter-field input, .payments-filter-bar .filter-field select { font-size: 11px; }
++}
++@media (prefers-reduced-motion: reduce) {
++  .payments-table tbody tr { transition: none; }
++}
+diff --git a/app/templates/customers/customer_detail.html b/app/templates/customers/customer_detail.html
+index 0d39c17..08518f9 100644
+--- a/app/templates/customers/customer_detail.html
++++ b/app/templates/customers/customer_detail.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}{{ customer.name }} | Customers | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="customers" %}{% endblock %}
+ {% block content %}
+diff --git a/app/templates/customers/customer_form.html b/app/templates/customers/customer_form.html
+index 6da95fc..e0e344a 100644
+--- a/app/templates/customers/customer_form.html
++++ b/app/templates/customers/customer_form.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}{% if is_new %}Add customer{% else %}Edit customer{% endif %} | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="customers" %}{% endblock %}
+ {% block content %}
+diff --git a/app/templates/customers/customer_list.html b/app/templates/customers/customer_list.html
+index 68a7ce8..f729527 100644
+--- a/app/templates/customers/customer_list.html
++++ b/app/templates/customers/customer_list.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}Customers | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}
+ <div class="skeleton-frame app-skeleton customers-skeleton">
+     <span class="skeleton-block skeleton-brand"></span>
+diff --git a/app/templates/orders/order_list.html b/app/templates/orders/order_list.html
+index de7e6e9..34e831b 100644
+--- a/app/templates/orders/order_list.html
++++ b/app/templates/orders/order_list.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}Orders | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}?v=2">{% endblock %}
+ {% block skeleton %}
+ <div class="skeleton-frame app-skeleton orders-skeleton">
+     <span class="skeleton-block skeleton-brand"></span>
+diff --git a/app/templates/payments/payment_list.html b/app/templates/payments/payment_list.html
+new file mode 100644
+index 0000000..c12c6ad
+--- /dev/null
++++ b/app/templates/payments/payment_list.html
+@@ -0,0 +1,65 @@
++{% extends "base.html" %}
++{% load static %}
++{% block title %}Payments | PrintFlow{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/payments/payments.css' %}?v=1">{% endblock %}
++{% block skeleton %}
++<div class="skeleton-frame app-skeleton payments-skeleton">
++    <span class="skeleton-block skeleton-brand"></span>
++    <div class="skeleton-nav-row">{% for _ in "123456" %}<span class="skeleton-block"></span>{% endfor %}</div>
++    <div class="skeleton-page-heading"><div><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-page-copy"></span></div></div>
++    <div class="payments-skeleton-stats">{% for _ in "123" %}<span class="skeleton-block"></span>{% endfor %}</div>
++    <span class="skeleton-block payments-skeleton-filter"></span>
++    <span class="skeleton-block payments-skeleton-table"></span>
++</div>
++{% endblock %}
++{% block navigation %}{% include "shared/app_navigation.html" with nav_page="payments" %}{% endblock %}
++{% block content %}
++<main id="main-content" class="feature-main payments-main">
++    <div class="page-heading">
++        <div><p class="eyebrow">Finance overview</p><h1>Payments</h1><p>Review recorded payments and follow each one back to its order.</p></div>
++    </div>
++    <section class="payments-summary" aria-label="Payment summary">
++        <article class="summary-card"><span>Payment records</span><strong>{{ summary.count }}</strong><small>Matching the current view</small></article>
++        <article class="summary-card payment-total-card"><span>Total received</span><strong>₱{{ summary.amount|default:0|floatformat:2 }}</strong><small>Across matching records</small></article>
++        <article class="summary-card"><span>Orders covered</span><strong>{{ summary.orders }}</strong><small>With matching payments</small></article>
++    </section>
++    <section class="payments-workspace" aria-labelledby="payments-heading">
++        <div class="list-heading"><div><p class="section-kicker">Payment register</p><h2 id="payments-heading">All payments <span>{{ payments.paginator.count }}</span></h2></div></div>
++        <form class="payments-filter-bar" method="get" action="{% url 'payments:list' %}">
++            <label class="search-field"><span class="sr-only">Search payments</span><span class="search-icon" aria-hidden="true">⌕</span><input type="search" name="q" value="{{ search }}" placeholder="Search order, customer, method, or reference…" autocomplete="off"></label>
++            <label class="filter-field"><span>Status</span><select name="status"><option value="">All statuses</option>{% for value, label in status_choices %}<option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
++            <label class="filter-field date-filter"><span>From</span><input type="date" name="date_from" value="{{ date_from }}"></label>
++            <label class="filter-field date-filter"><span>To</span><input type="date" name="date_to" value="{{ date_to }}"></label>
++            <button class="button secondary filter-submit" type="submit">Apply filters</button>
++            {% if search or selected_status or date_from or date_to %}<a class="clear-filters" href="{% url 'payments:list' %}">Clear</a>{% endif %}
++        </form>
++        {% if date_error %}<p class="payment-filter-error" role="status">Enter valid dates to apply the date filters.</p>{% endif %}
++        {% if payments %}
++        <div class="table-wrap payments-table-wrap">
++            <table class="data-table payments-table">
++                <thead><tr><th scope="col">Payment</th><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Paid on</th><th scope="col">Method</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Recorded by</th></tr></thead>
++                <tbody>{% for payment in payments %}
++                    <tr>
++                        <td data-label="Payment"><strong>Payment #{{ payment.pk }}</strong>{% if payment.reference %}<small class="table-subline">Ref. {{ payment.reference }}</small>{% endif %}</td>
++                        <td data-label="Order"><a class="table-primary-link" href="{% url 'orders:detail' payment.order_id %}">{{ payment.order.order_number }}</a></td>
++                        <td data-label="Customer">{{ payment.order.customer.name }}</td>
++                        <td data-label="Paid on">{{ payment.paid_at|date:"M j, Y" }}<small class="table-subline">{{ payment.paid_at|date:"g:i A" }}</small></td>
++                        <td data-label="Method">{{ payment.payment_method|default:"—" }}</td>
++                        <td data-label="Amount" class="money-cell">₱{{ payment.amount|floatformat:2 }}</td>
++                        <td data-label="Status"><span class="payment-badge payment-record-status">{{ payment.payment_status|title }}</span></td>
++                        <td data-label="Recorded by">{{ payment.recorded_by.get_full_name|default:payment.recorded_by.username }}</td>
++                    </tr>
++                {% endfor %}</tbody>
++            </table>
++        </div>
++        {% else %}
++        <div class="empty-state payments-empty">
++            <span class="empty-mark" aria-hidden="true">₱</span>
++            {% if search or selected_status or date_from or date_to %}<h3>No matching payments</h3><p>Try a different search or clear the filters to review all recorded payments.</p><a class="button secondary" href="{% url 'payments:list' %}">Clear filters</a>
++            {% else %}<h3>No payments recorded</h3><p>Payments linked to orders will appear here when they are recorded.</p><a class="button secondary" href="{% url 'orders:list' %}">Review orders</a>{% endif %}
++        </div>
++        {% endif %}
++        {% if payments.has_other_pages %}<nav class="pagination" aria-label="Payment pages">{% if payments.has_previous %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ payments.previous_page_number }}">← Previous</a>{% endif %}<span>Page {{ payments.number }} of {{ payments.paginator.num_pages }}</span>{% if payments.has_next %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ payments.next_page_number }}">Next →</a>{% endif %}</nav>{% endif %}
++    </section>
++</main>
++{% endblock %}
+diff --git a/app/templates/shared/app_navigation.html b/app/templates/shared/app_navigation.html
+index c4f5f8e..afd5191 100644
+--- a/app/templates/shared/app_navigation.html
++++ b/app/templates/shared/app_navigation.html
+@@ -8,6 +8,7 @@
+         {% if user.is_authenticated %}
+             <a{% if nav_page == 'dashboard' %} class="active"{% endif %} href="{% url 'dashboard:dashboard' %}">Dashboard</a>
+             <a{% if nav_page == 'orders' %} class="active"{% endif %} href="{% url 'orders:list' %}">Orders</a>
++            <a{% if nav_page == 'payments' %} class="active"{% endif %} href="{% url 'payments:list' %}">Payments</a>
+             <a{% if nav_page == 'customers' %} class="active"{% endif %} href="{% url 'customers:list' %}">Customers</a>
+             <a{% if nav_page == 'profile' %} class="active"{% endif %} href="{% url 'profile:profile' %}">Profile</a>
+             <a{% if nav_page == 'settings' %} class="active"{% endif %} href="{% url 'user_settings:settings' %}">Settings</a>

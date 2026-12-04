@@ -22,7 +22,7 @@
 .payments-filter-bar .clear-filters:hover { color: var(--primary-deep); }
 .payment-filter-error { margin: -5px 0 14px; color: var(--danger); font-size: 12px; }
 .payments-table-wrap { border-radius: 11px; }
-.payments-table { min-width: 900px; }
+.payments-table { min-width: 1010px; }
 .payments-table th { padding-block: 12px; }
 .payments-table td { padding: 13px 12px; font-size: 12px; }
 .payments-table td strong { font-weight: 700; }

@@ -1,0 +1,99 @@
+diff --git a/app/static/css/customers/customers.css b/app/static/css/customers/customers.css
+index b244aff..928395d 100644
+--- a/app/static/css/customers/customers.css
++++ b/app/static/css/customers/customers.css
+@@ -1,11 +1,27 @@
+ .customers-main { animation: fade-up 340ms ease both; }
++.customers-main .record-form { padding: 25px; }
++.customers-main .record-form .field { margin-bottom: 16px; }
++.customers-main .record-form .form-actions { margin-top: 17px; }
++.customers-main .history-card { margin-top: 15px; padding: 21px; }
++.customer-detail-grid .detail-list { display: grid; gap: 0; margin: 0; }
++.customer-detail-grid .detail-list > div { display: grid; grid-template-columns: 135px minmax(0, 1fr); gap: 15px; padding: 12px 0; border-top: 1px solid var(--line); }
++.customer-detail-grid .detail-list dt { color: var(--muted); font-size: 12px; }
++.customer-detail-grid .detail-list dd { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
++.customers-workspace { padding: 21px; }
++.customers-workspace .list-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 15px; }
++.customers-workspace .list-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; line-height: 1.25; }
++.customers-workspace .list-heading h2 span { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
++.customer-search .search-field { position: relative; display: flex; min-width: 0; }
++.customer-search .search-field input { min-height: 44px; padding-left: 36px; }
++.customer-search .search-icon { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); font-size: 20px; pointer-events: none; }
++.customer-search .clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }
+ .customer-skeleton-summary { height: 94px; margin-top: 22px; }.skeleton-customer-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) 100px; gap: 10px; width: min(490px, 100%); margin: 17px 0 14px; }.skeleton-customer-toolbar .skeleton-block { height: 40px; }.skeleton-customer-table { overflow: hidden; border: 1px solid var(--line); border-radius: 11px; padding: 7px 14px; background: var(--panel); }.skeleton-customer-row { display: grid; grid-template-columns: 1.5fr 1fr 1.2fr .5fr .7fr .6fr; align-items: center; gap: 13px; min-height: 56px; border-bottom: 1px solid var(--line); }.skeleton-customer-row:last-child { border-bottom: 0; }.skeleton-customer-row .skeleton-block { width: 85%; height: 11px; }.skeleton-customer-row .skeleton-customer-name { height: 18px; }.skeleton-customer-head { min-height: 39px; }.skeleton-customer-head .skeleton-block { width: 65%; height: 8px; }
+ .customer-summary { display: flex; align-items: center; gap: 18px; margin-bottom: 17px; }.customer-summary .summary-card { width: 215px; min-height: 104px; }.customer-summary .summary-card strong { margin-top: 11px; }.customer-summary > p { max-width: 400px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+ .customer-summary .summary-card { padding: 14px; }.customer-summary .summary-card > span, .customer-summary .summary-card > small { display: block; color: var(--muted); font-size: 10px; }.customer-summary .summary-card strong { display: block; margin: 11px 0 5px; font-size: 25px; font-variant-numeric: tabular-nums; }
+-.customer-search { display: flex; align-items: center; gap: 8px; width: min(490px, 100%); }.customer-search .search-field { flex: 1; }.customer-search .button { min-height: 41px; }.customer-table { min-width: 720px; }.customer-table td { white-space: nowrap; }.customer-table td:first-child, .customer-table td:nth-child(3) { white-space: normal; }.customer-table td:nth-child(3) a { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }.customer-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.customer-avatar { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line)); border-radius: 12px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 12px; font-weight: 800; }.customer-avatar-large { width: 58px; height: 58px; border-radius: 17px; font-size: 18px; }.order-count { display: inline-grid; place-items: center; min-width: 26px; height: 25px; padding: 0 7px; border-radius: 7px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 11px; font-weight: 750; }.row-actions { display: flex; align-items: center; gap: 12px; }
++.customer-search { display: flex; align-items: center; gap: 8px; width: min(490px, 100%); }.customer-search .search-field { flex: 1; }.customer-search .button { min-height: 44px; }.customer-table { min-width: 720px; }.customer-table td { white-space: nowrap; }.customer-table td:first-child, .customer-table td:nth-child(3) { white-space: normal; }.customer-table td:nth-child(3) a { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }.customer-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.customer-avatar { display: grid; flex: 0 0 auto; place-items: center; width: 38px; height: 38px; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line)); border-radius: 12px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 12px; font-weight: 800; }.customer-avatar-large { width: 58px; height: 58px; border-radius: 17px; font-size: 18px; }.order-count { display: inline-grid; place-items: center; min-width: 26px; height: 25px; padding: 0 7px; border-radius: 7px; color: var(--primary-deep); background: var(--soft-cyan); font-size: 11px; font-weight: 750; }.row-actions { display: flex; align-items: center; gap: 12px; }
+ .customer-detail-heading { align-items: center; }.customer-title { display: flex; align-items: center; gap: 14px; }.customer-title h1 { overflow-wrap: anywhere; }.customer-detail-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, .7fr); gap: 15px; }.customer-detail-grid .detail-card { padding: 22px; }.customer-order-summary { display: flex; flex-direction: column; align-items: flex-start; }.customer-order-summary h2 { margin-bottom: 8px; font-size: 28px; }.customer-order-summary p:not(.section-kicker) { margin: 0 0 18px; color: var(--muted); font-size: 12px; }.customer-order-summary .button { margin-top: auto; }.customer-detail-grid .detail-list dd { line-height: 1.5; }.history-card .panel-heading { margin-bottom: 14px; }
+ @keyframes fade-up { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+ @media (max-width: 820px) { .customer-detail-grid { grid-template-columns: 1fr; }.customer-search { width: 100%; }.customers-workspace .list-heading { align-items: stretch; flex-direction: column; } }
+-@media (max-width: 620px) { .customer-summary { align-items: stretch; flex-direction: column; }.customer-summary .summary-card { width: 100%; }.customer-table { min-width: 0; }.customer-search { flex-wrap: wrap; }.customer-search .search-field { flex: 1 1 100%; }.customer-search .button { flex: 1; }.customer-search .clear-filters { padding: 8px; }.customer-detail-heading { align-items: flex-start; }.customer-title { align-items: flex-start; }.customer-avatar-large { width: 48px; height: 48px; }.customer-detail-grid .detail-card { padding: 16px; } }
++@media (max-width: 620px) { .customer-summary { align-items: stretch; flex-direction: column; }.customer-summary .summary-card { width: 100%; }.customer-table { min-width: 0; }.customer-search { flex-wrap: wrap; }.customer-search .search-field { flex: 1 1 100%; }.customer-search .button { flex: 1; }.customer-search .clear-filters { padding: 8px; }.customer-detail-heading { align-items: flex-start; }.customer-title { align-items: flex-start; }.customer-avatar-large { width: 48px; height: 48px; }.customer-detail-grid .detail-card { padding: 16px; }.customer-detail-grid .detail-list > div { grid-template-columns: 105px minmax(0, 1fr); }.customers-main .record-form { padding: 17px; }.customers-main .history-card { padding: 16px; } }
+ @media (max-width: 760px) { .skeleton-customer-table { padding: 7px; }.skeleton-customer-head { display: none; }.skeleton-customer-row:not(.skeleton-customer-head) { grid-template-columns: 1fr 1fr; gap: 8px 12px; min-height: 0; margin-bottom: 8px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; }.skeleton-customer-row:not(.skeleton-customer-head) .skeleton-block { width: 88%; }.skeleton-customer-row .skeleton-customer-name { grid-column: 1 / -1; width: 65%; height: 16px; }.skeleton-page-heading { align-items: flex-start; flex-direction: column; }.skeleton-page-heading .skeleton-button { flex-basis: 38px; width: 132px; } }
+ @media (prefers-reduced-motion: reduce) { .customers-main { animation: none; } }
+diff --git a/app/static/css/orders/orders.css b/app/static/css/orders/orders.css
+index d98b443..7ef2a5a 100644
+--- a/app/static/css/orders/orders.css
++++ b/app/static/css/orders/orders.css
+@@ -7,7 +7,7 @@
+ .orders-workspace, .customers-workspace { padding: 21px; }.list-heading { margin-bottom: 15px; }.list-heading h2 span { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+ .filter-bar { display: grid; grid-template-columns: minmax(210px, 1fr) 170px 132px 132px auto auto; align-items: end; gap: 9px; margin-bottom: 16px; }
+ .search-field { position: relative; display: flex; min-width: 0; }.search-field input { padding-left: 36px; }.search-icon { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); font-size: 20px; pointer-events: none; }
+-.filter-field { display: grid; gap: 5px; min-width: 0; }.filter-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.filter-field input, .filter-field select, .search-field input { min-height: 41px; font-size: 12px; }.filter-submit { min-height: 41px; padding-inline: 12px; white-space: nowrap; }.clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }.clear-filters:hover { color: var(--primary-deep); }
++.filter-field { display: grid; gap: 5px; min-width: 0; }.filter-field > span { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.filter-field input, .filter-field select, .search-field input { min-height: 44px; font-size: 12px; }.filter-submit { min-height: 44px; padding-inline: 12px; white-space: nowrap; }.clear-filters { align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; text-decoration: none; }.clear-filters:hover { color: var(--primary-deep); }
+ .order-table { min-width: 940px; }.order-table td { white-space: nowrap; }.order-table td:first-child, .order-table td:nth-child(2), .order-table td:nth-child(3) { white-space: normal; }.overdue-date { color: var(--danger) !important; font-weight: 750; }.row-action { display: inline-flex; align-items: center; gap: 5px; color: var(--primary-deep); font-size: 11px; font-weight: 750; text-decoration: none !important; white-space: nowrap; }.row-action span { transition: transform 140ms ease; }.row-action:hover span { transform: translateX(3px); }
+ .orders-empty, .customers-empty { min-height: 275px; }.form-page { max-width: 850px; }.record-form { padding: 25px; }.record-form .field { margin-bottom: 16px; }.record-form .form-note { margin: 0; padding-top: 13px; border-top: 1px solid var(--line); }.record-form .form-actions { margin-top: 17px; }
+ .detail-page .page-heading { align-items: center; }.order-detail-heading .status-badge { font-size: 12px; padding: 7px 11px; }
+diff --git a/app/templates/customers/customer_detail.html b/app/templates/customers/customer_detail.html
+index 0d39c17..08518f9 100644
+--- a/app/templates/customers/customer_detail.html
++++ b/app/templates/customers/customer_detail.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}{{ customer.name }} | Customers | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="customers" %}{% endblock %}
+ {% block content %}
+diff --git a/app/templates/customers/customer_form.html b/app/templates/customers/customer_form.html
+index 6da95fc..e0e344a 100644
+--- a/app/templates/customers/customer_form.html
++++ b/app/templates/customers/customer_form.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}{% if is_new %}Add customer{% else %}Edit customer{% endif %} | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}<div class="skeleton-frame app-skeleton"><span class="skeleton-block skeleton-brand"></span><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-panel"></span></div>{% endblock %}
+ {% block navigation %}{% include "shared/app_navigation.html" with nav_page="customers" %}{% endblock %}
+ {% block content %}
+diff --git a/app/templates/customers/customer_list.html b/app/templates/customers/customer_list.html
+index 68a7ce8..f729527 100644
+--- a/app/templates/customers/customer_list.html
++++ b/app/templates/customers/customer_list.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}Customers | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/customers/customers.css' %}?v=4">{% endblock %}
+ {% block skeleton %}
+ <div class="skeleton-frame app-skeleton customers-skeleton">
+     <span class="skeleton-block skeleton-brand"></span>
+diff --git a/app/templates/orders/order_list.html b/app/templates/orders/order_list.html
+index de7e6e9..34e831b 100644
+--- a/app/templates/orders/order_list.html
++++ b/app/templates/orders/order_list.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% load static %}
+ {% block title %}Orders | PrintFlow{% endblock %}
+-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}">{% endblock %}
++{% block page_styles %}<link rel="stylesheet" href="{% static 'css/orders/orders.css' %}?v=2">{% endblock %}
+ {% block skeleton %}
+ <div class="skeleton-frame app-skeleton orders-skeleton">
+     <span class="skeleton-block skeleton-brand"></span>

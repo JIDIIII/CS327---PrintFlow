@@ -31,10 +31,25 @@ SECRET_KEY = os.environ.get(
     "printflow-local-development-only-change-before-deployment",
 )
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get("DJANGO_DEBUG", "1").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1"
+    ).split(",")
+    if host.strip()
+]
+
+if not DEBUG and not os.environ.get("DJANGO_SECRET_KEY"):
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY when DJANGO_DEBUG is disabled.")
 
 
 # Application definition
@@ -95,11 +110,13 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 database_url = os.environ.get("DATABASE_URL")
 if database_url:
+    database_options = {"conn_max_age": 600}
+    if database_url.startswith(("postgres://", "postgresql://")):
+        database_options["ssl_require"] = True
     DATABASES = {
         "default": dj_database_url.parse(
             database_url,
-            conn_max_age=600,
-            ssl_require=True,
+            **database_options,
         )
     }
 else:
@@ -137,11 +154,18 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get("PRINTFLOW_TIME_ZONE", "Asia/Manila")
 
 USE_I18N = True
 
 USE_TZ = True
+
+try:
+    PRINTFLOW_DUE_SOON_DAYS = max(
+        1, int(os.environ.get("PRINTFLOW_DUE_SOON_DAYS", "7"))
+    )
+except ValueError:
+    PRINTFLOW_DUE_SOON_DAYS = 7
 
 
 # Static files (CSS, JavaScript, Images)

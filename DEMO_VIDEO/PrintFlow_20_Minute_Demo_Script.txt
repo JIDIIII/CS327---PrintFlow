@@ -1,0 +1,344 @@
+PRINTFLOW VIDEO DEMONSTRATION
+20 minute script, screen actions, and timeline
+
+TIMING: The 20:00 runtime includes narration, typing, clicks, and pauses. Do not read SHOW AND DO directions aloud. Rehearse against cue times.
+
+RECORDING PREPARATION
+
+RECORDING PLAN
+Record one English-speaking presenter with a screen capture. The timeline is exactly 20:00, including narration, typing, clicks, and short reading pauses. Read at roughly 130–145 words per minute when speaking; perform the stated actions during the remaining time. Rehearse against the cue times and trim pauses or retake a scene to land on its end time. Do not read screen directions aloud.
+
+WORKING ENVIRONMENT
+Before recording, start the intended PrintFlow checkout and confirm its browser address. Use fictional demo records in a local/demo database. Check that the latest migrations are applied to that database, then rehearse customer creation, order creation, both payment steps, payment editing, and reports. This guide reflects the current repository implementation; it does not certify that a running database is ready.
+
+PREPARED ACCOUNT AND BACKGROUND RECORDS
+Have one working demo account ready. Registration is shown but not submitted on camera. Prepare one separate fictional cancelled order for the history segment. If possible, retain an existing overdue demo order and several current orders so dashboard sections are populated. The public order form rejects past deadlines: do not try to create an overdue order through that form during recording.
+
+LIVE SAMPLE RECORDS
+Create Alex Rivera and Demo T-shirt Printing during recording, using the values on the next page. Before a retake, use fresh demo names if those records already exist; service names are unique. Keep the same customer, service, and generated order number throughout the take. Do not alter the service price or order quantity after recording the deposit.
+
+CAPTURE SETUP
+Use a readable browser window at 1920 × 1080 if available, around 100–110% zoom, and capture the cursor. Hide notifications and unrelated tabs. Mask password entry. Keep .env files, credentials, and real customer details out of the recording. Add only the suggested short overlays; no slide deck is required.
+
+EVIDENCE AND REHEARSAL
+Show the success message or saved record after each important action. Keep validation messages visible for two or three seconds. Narrate the actual dashboard and report values; other records affect the totals. Do not claim that automated tests passed unless you separately run them and record their real results.
+
+FALLBACK WORDING
+If the overdue section is empty, say: “There are no overdue orders in this sample right now; active jobs appear here once their deadline passes.” If no cancelled sample is available, show the empty Cancelled history filter and say: “No cancelled orders match this view right now. Cancelled jobs are retained here when they exist.”
+
+SAMPLE TRANSACTION
+Customer: Alex Rivera
+Contact number: 09000000000 — fictional demo value
+Email: alex.rivera@example.com
+Address: Demo address
+Service: Demo T-shirt Printing
+Category: Apparel
+Unit price: PHP 280.00
+Size or format: Mixed shirt sizes M and L
+Quantity: 10
+Order total: PHP 2,800.00 — calculated from price × quantity
+Deadline: Two days after recording, 3:00 PM, shop local time
+Initial instructions: Front logo print. Confirm sizes before production.
+Order edit: Append: Pack by size.
+Deposit: PHP 1,000.00; Cash; DEMO-DEPOSIT-001
+Corrected reference: DEMO-DEPOSIT-001-CORRECTED; amount remains PHP 1,000.00
+Invalid payment attempt: PHP 2,000.00 while only PHP 1,800.00 remains; cancel after rejection
+Final payment: PHP 1,800.00; Cash; DEMO-FINAL-001
+End state: Completed; Paid; paid PHP 2,800.00; remaining PHP 0.00
+
+RECORDING TIMELINE
+00:00–00:50  Introduction and problem
+00:50–02:10  Registration and login
+02:10–03:30  Dashboard and deadline monitoring
+03:30–05:00  Create and update a customer
+05:00–06:10  Configure the printing service
+06:10–08:20  Create and edit the sample order
+08:20–09:30  Search and combine order filters
+09:30–11:10  Update production and review status history
+11:10–13:00  Record a deposit and demonstrate validation
+13:00–14:20  Review the payment register and edit a reference
+14:20–15:40  Settle the balance and complete the order
+15:40–16:50  Review completed and cancelled history
+16:50–18:20  Generate and explain date range reports
+18:20–19:10  Profile and technical overview
+19:10–20:00  Conclusion and logout
+
+====================================================================
+01  00:00–00:50  INTRODUCTION AND PROBLEM
+====================================================================
+
+00:00–00:15
+SHOW AND DO: Show the PrintFlow home page. Add the title “PrintFlow Project Demonstration” as a video overlay.
+
+SAY: Hello everyone. This is PrintFlow, a web-based order management system for a single printing shop. In this demonstration, I will show how the system handles a printing job from the first customer record to a completed transaction.
+
+00:15–00:35
+SHOW AND DO: Scroll slowly through the home page features. Keep the app visible rather than switching slides.
+
+SAY: A printing shop manages customer details, job specifications, deadlines, production progress, and payments. When these details are scattered across paper records or messages, staff can overlook a deadline or lose track of an unpaid balance. PrintFlow brings these records into one workspace.
+
+00:35–00:50
+SHOW AND DO: Display a small overlay: Customer → Order → Production → Payment → History. Move toward Login.
+
+SAY: We will follow one sample T-shirt order throughout the video. Along the way, I will demonstrate search, validation, deadline monitoring, and reports, so you can see how the individual features support the same workflow.
+
+====================================================================
+02  00:50–02:10  REGISTRATION AND LOGIN
+====================================================================
+
+00:50–01:20
+SHOW AND DO: Open Register. Point to names, username, email, password, and confirmation. Do not submit; use the prepared demo account.
+
+SAY: Before using the operational pages, a shop user needs an account. The registration form collects the user’s first and last name, username, email address, and password confirmation. Account information is validated before it is saved. This is an account for a shop owner or employee; it is separate from the customer records used for printing jobs.
+
+01:20–01:45
+SHOW AND DO: Open Login. Enter the prepared demo username and one incorrect password; click Log in. Hold the error briefly.
+
+SAY: I have prepared a demonstration account so we can focus on the business workflow. First, I will enter an incorrect password. The system rejects the sign-in attempt and keeps me on the login screen. This shows that entering a username alone is not enough to access the shop workspace.
+
+01:45–02:10
+SHOW AND DO: Replace the password with the correct one and click Log in. Mask password entry in the recording. Open Dashboard after sign-in.
+
+SAY: Now I will sign in using the correct credentials. Django handles authentication and password hashing. The main navigation gives the signed-in user access to the dashboard, orders, payments, services, reports, and customers. For this initial single-shop version, authenticated shop users work with the same operational records.
+
+====================================================================
+03  02:10–03:30  DASHBOARD AND DEADLINE MONITORING
+====================================================================
+
+02:10–02:35
+SHOW AND DO: Show Dashboard. Move across Total orders, Pending, Ongoing, Completed, and Overdue. Read only values actually visible.
+
+SAY: The dashboard provides a quick overview of the shop’s workload. These cards show the total number of orders, pending work, ongoing work, completed orders, and overdue orders. Ongoing includes both In Progress and Ready for Pickup. The totals come from the saved orders, so staff can check the current workload without counting records manually.
+
+02:35–03:05
+SHOW AND DO: Scroll to Deadlines. Point to an existing overdue sample if available, then the upcoming list. If empty, leave the empty state visible.
+
+SAY: The deadline area helps staff prioritize work. An active order is overdue when its deadline has passed. Completed and cancelled orders are excluded from that calculation. The upcoming section shows active work due within the configured window, which defaults to seven days. If a section is empty, it means no orders currently meet its conditions.
+
+03:05–03:30
+SHOW AND DO: Show Recent orders, then open Customers. Hold each area long enough to read.
+
+SAY: Recent orders provide another starting point for reviewing a job. Staff can open an order directly from its number. We will return to this dashboard after creating our sample order, so the demonstration shows how a saved transaction connects back to the shop overview.
+
+====================================================================
+04  03:30–05:00  CREATE AND UPDATE A CUSTOMER
+====================================================================
+
+03:30–04:05
+SHOW AND DO: Customers → Add customer. Enter Alex Rivera, 09000000000, alex.rivera@example.com, Demo address, and “School organization shirt order.” Click Add customer.
+
+SAY: I will begin with the customer. Here, I am adding Alex Rivera using fictional contact details. The record includes the customer’s name, contact number, email address, address, and notes. Notes can capture useful context, such as the purpose of the order. Keeping this information in a customer record allows the same customer to place additional orders later.
+
+04:05–04:35
+SHOW AND DO: On the customer detail page, click Edit customer. Change notes to “School organization shirt order. Contact before pickup.” Save changes.
+
+SAY: After saving, we can review the customer’s details. I will make a small update to the notes and save it. This demonstrates that staff can correct or maintain contact information without creating another customer entry. The customer detail page also connects the person’s information with their printing activity.
+
+04:35–05:00
+SHOW AND DO: Return to Customers. Search Alex Rivera and submit the search form. Open the matching record, then navigate to Services.
+
+SAY: Searching for Alex Rivera brings the record back into view. This is useful when the shop already has many customers. Next, I will define the printing service for this request. The customer identifies who placed the job, while the service identifies what the shop will produce.
+
+====================================================================
+05  05:00–06:10  CONFIGURE THE PRINTING SERVICE
+====================================================================
+
+05:00–05:30
+SHOW AND DO: Services → Add service. Enter Demo T-shirt Printing, Apparel, “Single printed shirt for the demonstration,” price 280.00. Keep Available for new orders checked.
+
+SAY: The service catalog contains the products or printing services offered by the shop. For this demonstration, I will add Demo T-shirt Printing under Apparel, with a unit price of two hundred eighty pesos. The description explains what the service represents, and the availability option controls whether staff can select it for a new order.
+
+05:30–05:55
+SHOW AND DO: Click Add service. Show the saved row, price, and Active state. Briefly open Edit and return without changing the price.
+
+SAY: After saving, the catalog shows the service and its unit price. Staff can edit a service when its details change. An inactive service is excluded from new-order selections, while its connection to existing orders is retained. I will keep this demonstration service active so we can use it in the next step.
+
+05:55–06:10
+SHOW AND DO: Show an overlay: ₱280 × 10 shirts = ₱2,800. Open Orders → New order.
+
+SAY: Our sample request is for ten shirts. At two hundred eighty pesos each, the expected order total is two thousand eight hundred pesos. We will use that amount again when demonstrating partial and final payments.
+
+====================================================================
+06  06:10–08:20  CREATE AND EDIT THE SAMPLE ORDER
+====================================================================
+
+06:10–06:55
+SHOW AND DO: Select Alex Rivera and Demo T-shirt Printing. Enter “Mixed shirt sizes M and L,” quantity 10, deadline two days after recording at 3:00 PM, instructions “Front logo print. Confirm sizes before production.”
+
+SAY: The new-order form links the customer with the selected printing service. I will enter the size information, quantity, deadline, and special instructions. The deadline is two days after the recording date, which places this order within the default upcoming-deadline window. The instructions explain the print placement and remind staff to confirm the shirt sizes. These details help the production team understand what must be delivered.
+
+06:55–07:35
+SHOW AND DO: Temporarily set quantity to 0 and click Create order. Hold the browser or form validation message. Correct to 10, click Create order, and show the saved detail page.
+
+SAY: Before saving a valid order, I will try a quantity of zero. The form requires a quantity greater than zero, so this entry is rejected. I will correct it to ten and submit again. The system now creates the order and assigns its own unique order number. It also calculates the total from the service price and quantity. Here, ten shirts at two hundred eighty pesos produces the expected total of two thousand eight hundred pesos.
+
+07:35–08:20
+SHOW AND DO: Point to generated number, Pending badge, total ₱2,800, paid ₱0, remaining ₱2,800. Edit order → append “Pack by size.” to instructions → Save changes. Briefly open Dashboard to show the recent/upcoming order; return via its number.
+
+SAY: The saved order starts as Pending. Its payment status is Unpaid because no payment has been recorded. I will edit the instructions to add a packing reminder and save the change. The order keeps its identity while the job details are updated. On the dashboard, the new job can appear under recent orders and upcoming deadlines, subject to the displayed list limits. I can open the same order again from its number.
+
+====================================================================
+07  08:20–09:30  SEARCH AND COMBINE ORDER FILTERS
+====================================================================
+
+08:20–08:45
+SHOW AND DO: Open Orders. Search Alex Rivera. Set Pending and Demo T-shirt Printing. Set From to today and To to three days after recording.
+
+SAY: On the Orders page, staff can narrow the production list instead of scrolling through every job. I will search by customer name, then combine that search with the Pending status and our printing service. I will also select a deadline range that includes the sample order. These date fields filter order deadlines, rather than the date an order was created.
+
+08:45–09:10
+SHOW AND DO: Click Apply filters. Point to the sample row. Change the search to “NoMatchingDemoCustomer” and apply; hold the empty state.
+
+SAY: The matching result shows our sample job. Search also supports an order number or service name. To demonstrate the empty state, I will enter a term that should not match any record. The page explains that there are no matching orders, helping the user distinguish an empty search result from a loading problem.
+
+09:10–09:30
+SHOW AND DO: Clear filters. Search Alex Rivera again and open the generated order number.
+
+SAY: I will clear the filters and return to Alex Rivera’s order. This combination of search and filters helps a shop find a particular request, review jobs for one service, or focus on work scheduled within a specific period.
+
+====================================================================
+08  09:30–11:10  UPDATE PRODUCTION AND REVIEW STATUS HISTORY
+====================================================================
+
+09:30–10:00
+SHOW AND DO: Order detail → Update status. Choose In Progress; enter “Artwork confirmed; printing started.” Click Save status.
+
+SAY: We are now moving from order entry to production tracking. The order is currently Pending. Once the artwork and sizes are confirmed and work begins, I will change it to In Progress. The optional change note gives a short explanation of what happened. Saving the update changes the current status and adds a separate entry to the status history.
+
+10:00–10:35
+SHOW AND DO: Scroll to Status history and show the new entry. Then select Ready for Pickup, note “Printing checked and packed by size.” Save status.
+
+SAY: The history shows the recorded status, time, user, and note. This helps another employee understand the job’s progress during a handover. For the demonstration, I will now simulate the end of production and mark the order Ready for Pickup. This is a manual update by staff; PrintFlow does not control the printer or automatically detect whether the physical work has finished.
+
+10:35–11:10
+SHOW AND DO: Show Ready for Pickup badge and both new history entries. Briefly point to Completed and Cancelled options without saving either.
+
+SAY: The job is ready, but we have not yet marked it Completed. The available statuses are Pending, In Progress, Ready for Pickup, Completed, and Cancelled. The application lets staff select a status; the sequence shown here represents our example workflow. Production status and payment status are tracked separately, so a job can be ready while it still has an outstanding balance.
+
+====================================================================
+09  11:10–13:00  RECORD A DEPOSIT AND DEMONSTRATE VALIDATION
+====================================================================
+
+11:10–11:45
+SHOW AND DO: Payment card → Record payment. Enter 1000.00, Cash, DEMO-DEPOSIT-001, and “Initial deposit for ten shirts.” Click Save payment.
+
+SAY: Alex Rivera will first pay a deposit of one thousand pesos. From the order’s payment card, I will choose Record payment and enter the amount, method, reference, and note. The payment method is descriptive information for this manual record. Saving the form records the payment against this order, using the current time and the signed-in account as the recorder.
+
+11:45–12:15
+SHOW AND DO: Show total ₱2,800, paid ₱1,000, remaining ₱1,800, Partially Paid. Overlay the subtraction.
+
+SAY: The order now shows one thousand pesos paid and one thousand eight hundred pesos remaining. Its payment status has changed to Partially Paid. The calculation is straightforward: the total order price is two thousand eight hundred pesos, minus the recorded deposit of one thousand pesos. The balance comes from the saved payment records, so staff do not need to maintain a separate handwritten balance.
+
+12:15–13:00
+SHOW AND DO: Record payment again. Enter 2000.00 and click Save payment. Show the remaining-balance error. Click Cancel; do not save another valid payment yet.
+
+SAY: I will also demonstrate a payment validation rule. With a remaining balance of one thousand eight hundred pesos, I will try to record two thousand pesos. The system rejects an amount above the remaining balance and explains the limit. Payment amounts must also be positive. I will cancel this attempt, so our valid deposit remains the only saved payment at this stage.
+
+====================================================================
+10  13:00–14:20  REVIEW THE PAYMENT REGISTER AND EDIT A REFERENCE
+====================================================================
+
+13:00–13:25
+SHOW AND DO: Open Payments. Search DEMO-DEPOSIT-001; set From and To to the recording date and click Apply filters.
+
+SAY: The Payments page brings recorded payments together in a register. Staff can search by order, customer, payment method, or reference and filter by payment date. Here, I will find the deposit using its reference and today’s date. The amount summary represents the matching payment records, which makes it useful when reviewing a specific collection period.
+
+13:25–13:55
+SHOW AND DO: Click the matching payment’s Edit link. Keep amount 1000.00. Change reference to DEMO-DEPOSIT-001-CORRECTED and note to “Reference corrected; amount unchanged.” Click Save changes.
+
+SAY: If a reference was entered incorrectly, the record can be edited. I will correct the reference while keeping the deposit amount unchanged. The form explains that the original payment time and recorder are preserved, while the application records the editor and edit time separately. This is edit metadata; it is not a complete version-by-version payment history.
+
+13:55–14:20
+SHOW AND DO: Show the order card still at paid ₱1,000 and remaining ₱1,800. Reopen the payment edit form to show the corrected reference, then Cancel.
+
+SAY: The reference correction has not changed the amount received. Our order still has a one-thousand-peso deposit and a balance of one thousand eight hundred pesos. Also, the payment register’s status describes the order’s current payment position, so it can change later when we record the final payment.
+
+====================================================================
+11  14:20–15:40  SETTLE THE BALANCE AND COMPLETE THE ORDER
+====================================================================
+
+14:20–14:50
+SHOW AND DO: On order detail choose Record payment. Enter 1800.00, Cash, DEMO-FINAL-001, “Final payment on pickup.” Click Save payment.
+
+SAY: The customer is now collecting the shirts and paying the remaining amount. I will record a second payment of one thousand eight hundred pesos. Both payments remain linked to the same order. This demonstrates how PrintFlow supports a deposit followed by a final payment, rather than requiring the full amount to be entered as one transaction.
+
+14:50–15:15
+SHOW AND DO: Point to two payments, paid ₱2,800, remaining ₱0, Paid. Hold the summary; show that Record payment is no longer offered on this card.
+
+SAY: The two records add up to two thousand eight hundred pesos, which matches the order total. The remaining balance is now zero, and the payment status is Paid. The payment card no longer offers another payment when there is no remaining balance. This gives staff a clear confirmation that the recorded amount has settled this order.
+
+15:15–15:40
+SHOW AND DO: Update status → Completed. Add “Customer collected ten shirts; balance settled.” Save status, then show the newest history entry.
+
+SAY: After handing over the shirts, I will mark the order Completed and add a collection note. This action records the completion time and another status-history entry. In this example, the job is now both completed and fully paid. Those are separate pieces of information, and we have demonstrated each through its own action.
+
+====================================================================
+12  15:40–16:50  REVIEW COMPLETED AND CANCELLED HISTORY
+====================================================================
+
+15:40–16:05
+SHOW AND DO: Orders → Order history. If needed use /orders/history/. Search Alex Rivera, select Completed, and Apply filters.
+
+SAY: Completed and cancelled orders remain available in Order history. I will search for Alex Rivera and filter for Completed. Our sample job is still accessible, including its customer details, specifications, payments, and production history. Retaining these records helps staff answer questions about a past job and review what was delivered.
+
+16:05–16:30
+SHOW AND DO: Clear search; choose Cancelled and apply to show the prepared fictional cancelled sample. If none exists, show the empty state and use the alternate sentence in the preparation notes.
+
+SAY: The history also includes cancelled requests. A cancellation is retained as part of the shop’s transaction record rather than automatically removing the order. This lets staff distinguish work that was finished from work that did not proceed. History has its own search and filters, so older records can still be located.
+
+16:30–16:50
+SHOW AND DO: Return to Dashboard. Point to Completed and show the sample is no longer an active upcoming-deadline item.
+
+SAY: Returning to the dashboard, the completed count reflects the saved status. Our sample is no longer treated as active upcoming work. The same saved order therefore supports both the current production overview and the historical record, without needing a duplicate entry.
+
+====================================================================
+13  16:50–18:20  GENERATE AND EXPLAIN DATE RANGE REPORTS
+====================================================================
+
+16:50–17:20
+SHOW AND DO: Open Reports. Set From and To to the recording date; click Update report. Show the displayed date range and all four cards.
+
+SAY: Reports summarize activity for a selected period. I will choose today as both the start and end date, then update the report. The four areas are Orders created, Completed transactions, Payments received, and Outstanding balance. These totals can include other sample records in the database, so I will describe the values shown rather than assume this is the only transaction.
+
+17:20–17:55
+SHOW AND DO: Move between Orders created, Completed transactions, and Payments received. Overlay “Created date / Completion date / Payment date.”
+
+SAY: Each card answers a different question. Orders created uses the order’s creation date. Completed transactions uses completion time for orders currently marked Completed. Payments received uses the dates of the payment records. A deposit received today might relate to an order created earlier. For that reason, total order value and cash received during a period do not always match.
+
+17:55–18:20
+SHOW AND DO: Point to Outstanding balance and its subtitle. Optionally widen dates to include prepared sample records, then click Update report.
+
+SAY: Outstanding balance is the current unpaid amount for orders created within the selected period. It is not a historical snapshot of what was owed at the end of that period. Our fully paid sample contributes zero to that balance. These summaries help the owner review saved activity, while detailed order and payment pages provide the supporting records.
+
+====================================================================
+14  18:20–19:10  PROFILE AND TECHNICAL OVERVIEW
+====================================================================
+
+18:20–18:45
+SHOW AND DO: Open Profile. Update the demo account bio to “PrintFlow demonstration operator.” Save with the profile form’s save button.
+
+SAY: The Profile page lets the signed-in user maintain their own account information. I will update the demonstration bio and save it. This profile belongs to the shop user; Alex Rivera’s customer record remains separate. That distinction keeps employee account information separate from the people placing printing requests.
+
+18:45–19:10
+SHOW AND DO: Show a prepared text overlay: Browser → Django views and forms → Django ORM → Database. Keep the profile page as the background.
+
+SAY: Technically, PrintFlow uses Python and Django, with HTML and CSS templates and JavaScript where needed. Django forms validate input, views handle requests, and the ORM connects related records in the database. Local development can use SQLite, and configuration also supports PostgreSQL. Customers, services, orders, payments, and status history form the core data relationships.
+
+====================================================================
+15  19:10–20:00  CONCLUSION AND LOGOUT
+====================================================================
+
+19:10–19:30
+SHOW AND DO: Return to the sample order through History. Show Completed, Paid, total ₱2,800, and remaining ₱0 together.
+
+SAY: We have followed one printing request from customer registration to a completed and fully paid order. Along the way, we created a service, entered job details, corrected information, tracked production, recorded two payments, searched records, and reviewed reports. The final order brings those details together in one place.
+
+19:30–19:45
+SHOW AND DO: Show a short overlay: Single shop; manual payment recording; no printer control. Click Log out.
+
+SAY: This version focuses on a single shop’s order workflow. Online payment processing, direct printer control, advanced inventory, and multiple branches are outside its current scope. I will now log out to end the shop user’s session.
+
+19:45–20:00
+SHOW AND DO: After logout, navigate to /orders/. Hold the redirected Login screen. End with a “Thank you” overlay at 20:00.
+
+SAY: Opening the protected Orders page after logout brings us back to login. PrintFlow provides a central place to manage printing jobs, deadlines, payments, and transaction history. That concludes the project demonstration. Thank you for watching.

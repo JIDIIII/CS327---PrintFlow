@@ -7,7 +7,7 @@
     <span class="skeleton-block skeleton-brand"></span>
     <div class="skeleton-nav-row"><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span></div>
     <div class="skeleton-page-heading"><div><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-page-copy"></span></div><span class="skeleton-block skeleton-button"></span></div>
-    <div class="skeleton-stats dashboard-skeleton-stats">{% for _ in "12345" %}<span class="skeleton-block"></span>{% endfor %}</div>
+    <div class="skeleton-stats dashboard-skeleton-stats">{% for _ in "123456" %}<span class="skeleton-block"></span>{% endfor %}</div>
     <div class="dashboard-skeleton-panels"><div class="skeleton-dashboard-panel"><span class="skeleton-block skeleton-panel-title"></span>{% for _ in "1234" %}<span class="skeleton-block skeleton-dashboard-row"></span>{% endfor %}</div><div class="skeleton-dashboard-panel"><span class="skeleton-block skeleton-panel-title"></span>{% for _ in "123" %}<span class="skeleton-block skeleton-deadline-row"></span>{% endfor %}</div></div>
 </div>
 {% endblock %}
@@ -21,8 +21,9 @@
     <section class="dashboard-stats" aria-label="Shop summary">
         <article class="stat-card stat-card-accent"><span>Total orders</span><strong>{{ summary.total }}</strong><small>Across every status</small></article>
         <article class="stat-card"><span>Pending</span><strong>{{ summary.pending }}</strong><small>Waiting to start</small></article>
-        <article class="stat-card"><span>In progress</span><strong>{{ summary.in_progress }}</strong><small>On the production floor</small></article>
-        <article class="stat-card"><span>Ready for pickup</span><strong>{{ summary.ready }}</strong><small>Finished and ready</small></article>
+        <article class="stat-card"><span>Ongoing</span><strong>{{ summary.ongoing }}</strong><small>In progress or ready for pickup</small></article>
+        <article class="stat-card"><span>Completed</span><strong>{{ summary.completed }}</strong><small>Finished orders</small></article>
+        <article class="stat-card stat-card-overdue"><span>Overdue</span><strong>{{ summary.overdue }}</strong><small>Active orders past deadline</small></article>
         <article class="stat-card stat-card-customers"><span>Customers</span><strong>{{ customer_count }}</strong><small>In your customer list</small></article>
     </section>
     <div class="dashboard-panels">
@@ -35,10 +36,19 @@
             {% else %}<div class="empty-state"><span class="empty-mark" aria-hidden="true">▤</span><h3>No orders yet</h3><p>New work will show up here as you add it.</p><a class="button secondary" href="{% url 'orders:create' %}">Create your first order</a></div>{% endif %}
         </section>
         <aside class="dashboard-panel deadline-panel" aria-labelledby="deadlines-heading">
-            <div class="panel-heading"><div><p class="section-kicker">Coming up</p><h2 id="deadlines-heading">Upcoming deadlines</h2></div></div>
-            {% if upcoming_deadlines %}<ul class="deadline-list">
-                {% for order in upcoming_deadlines %}<li><span class="deadline-date"><strong>{{ order.deadline|date:"j" }}</strong><small>{{ order.deadline|date:"M" }}</small></span><div class="deadline-copy"><a href="{% url 'orders:detail' order.pk %}">{{ order.order_number }}</a><span>{{ order.customer.name }} · {{ order.service.name }}</span></div><span class="deadline-time">{{ order.deadline|date:"g:i A" }}</span></li>{% endfor %}
-            </ul>{% else %}<div class="empty-state compact-empty"><span class="empty-mark" aria-hidden="true">⌁</span><h3>No upcoming deadlines</h3><p>Active order due dates will appear here.</p></div>{% endif %}
+            <div class="panel-heading"><div><p class="section-kicker">Production watch</p><h2 id="deadlines-heading">Deadlines</h2></div></div>
+            <section class="deadline-section" aria-labelledby="overdue-heading">
+                <div class="deadline-section-heading"><h3 id="overdue-heading">Overdue</h3><span class="deadline-count{% if summary.overdue %} has-overdue{% endif %}">{{ summary.overdue }}</span></div>
+                {% if overdue_orders %}<ul class="deadline-list overdue-list">
+                    {% for order in overdue_orders %}<li><span class="deadline-date overdue-date"><strong>{{ order.deadline|date:"j" }}</strong><small>{{ order.deadline|date:"M" }}</small></span><div class="deadline-copy"><a href="{% url 'orders:detail' order.pk %}">{{ order.order_number }}</a><span>{{ order.customer.name }} · {{ order.service.name }}</span></div><span class="deadline-time overdue-date">{{ order.deadline|date:"M j" }}</span></li>{% endfor %}
+                </ul>{% else %}<p class="deadline-empty">No overdue orders. You’re up to date.</p>{% endif %}
+            </section>
+            <section class="deadline-section" aria-labelledby="upcoming-heading">
+                <div class="deadline-section-heading"><div><p class="section-kicker">Coming up</p><h3 id="upcoming-heading">Due in the next {{ due_soon_days }} days</h3></div></div>
+                {% if upcoming_deadlines %}<ul class="deadline-list">
+                    {% for order in upcoming_deadlines %}<li><span class="deadline-date"><strong>{{ order.deadline|date:"j" }}</strong><small>{{ order.deadline|date:"M" }}</small></span><div class="deadline-copy"><a href="{% url 'orders:detail' order.pk %}">{{ order.order_number }}</a><span>{{ order.customer.name }} · {{ order.service.name }}</span></div><span class="deadline-time">{{ order.deadline|date:"g:i A" }}</span></li>{% endfor %}
+                </ul>{% else %}<p class="deadline-empty">No active orders are due in this window.</p>{% endif %}
+            </section>
             <a class="text-link deadline-link" href="{% url 'orders:list' %}">Review production schedule <span aria-hidden="true">→</span></a>
         </aside>
     </div>

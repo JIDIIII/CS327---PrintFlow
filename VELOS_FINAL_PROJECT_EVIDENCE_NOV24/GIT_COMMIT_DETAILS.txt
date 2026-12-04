@@ -1,0 +1,48 @@
+commit 3e5359489514a73230f995a6edcf401119bcab23
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-24 16:18:25 +0800
+
+    Add service catalog and date-range reports
+
+ app/apps/reports/__init__.py             |  0
+ app/apps/reports/apps.py                 |  6 +++
+ app/apps/reports/models.py               |  1 +
+ app/apps/reports/tests.py                | 39 +++++++++++++++++
+ app/apps/reports/urls.py                 |  7 ++++
+ app/apps/reports/views.py                | 72 ++++++++++++++++++++++++++++++++
+ app/apps/services/__init__.py            |  0
+ app/apps/services/apps.py                |  6 +++
+ app/apps/services/forms.py               | 19 +++++++++
+ app/apps/services/models.py              |  1 +
+ app/apps/services/tests.py               | 35 ++++++++++++++++
+ app/apps/services/urls.py                | 11 +++++
+ app/apps/services/views.py               | 33 +++++++++++++++
+ app/config/settings.py                   |  2 +
+ app/config/urls.py                       |  2 +
+ app/static/css/reports/reports.css       | 14 +++++++
+ app/static/css/services/services.css     | 11 +++++
+ app/templates/reports/summary.html       | 20 +++++++++
+ app/templates/services/service_form.html | 17 ++++++++
+ app/templates/services/service_list.html | 15 +++++++
+ app/templates/shared/app_navigation.html |  2 +
+ 21 files changed, 313 insertions(+)
+
+commit 698b6822b102a0bb9fd51091d032a9f08c5ee57a
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-24 16:07:55 +0800
+
+    Complete order updates and payment recording
+
+ app/apps/orders/forms.py                 | 36 ++++++++++++++++-
+ app/apps/orders/tests.py                 | 35 +++++++++++++++++
+ app/apps/orders/urls.py                  |  1 +
+ app/apps/orders/views.py                 | 52 +++++++++++++++++++++++--
+ app/apps/payments/forms.py               | 38 ++++++++++++++++++
+ app/apps/payments/tests.py               | 66 +++++++++++++++++++++++++++++++-
+ app/apps/payments/urls.py                |  1 +
+ app/apps/payments/views.py               | 23 ++++++++++-
+ app/static/css/orders/orders.css         | 10 +++++
+ app/templates/orders/order_detail.html   |  4 +-
+ app/templates/orders/order_form.html     |  6 +--
+ app/templates/payments/payment_form.html | 21 ++++++++++
+ 12 files changed, 282 insertions(+), 11 deletions(-)

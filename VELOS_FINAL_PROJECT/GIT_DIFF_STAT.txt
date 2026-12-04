@@ -1,0 +1,7 @@
+ app/static/css/customers/customers.css       | 20 ++++++++++++++++++--
+ app/static/css/orders/orders.css             |  2 +-
+ app/templates/customers/customer_detail.html |  2 +-
+ app/templates/customers/customer_form.html   |  2 +-
+ app/templates/customers/customer_list.html   |  2 +-
+ app/templates/orders/order_list.html         |  2 +-
+ 6 files changed, 23 insertions(+), 7 deletions(-)

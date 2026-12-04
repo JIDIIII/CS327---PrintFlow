@@ -1,0 +1,5 @@
+9351bf0 | John David Velos | 2026-11-10 17:22:14 +0800 | Polish customer detail and form spacing
+58ca1c9 | John David Velos | 2026-11-10 17:17:08 +0800 | Standardize order and customer search controls
+f774ee9 | John David Velos | 2026-11-10 17:15:30 +0800 | Improve customer list spacing and search alignment
+dd9228d | John David Velos | 2026-11-10 16:50:03 +0800 | Add PrintFlow project files
+b4546ce | JIDIIII | 2026-11-10 16:34:42 +0800 | Initial commit

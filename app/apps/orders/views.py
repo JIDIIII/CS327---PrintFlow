@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, DecimalField, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,8 +15,7 @@ from .forms import OrderCreateForm, OrderStatusForm
 from .models import Order, OrderStatus, OrderStatusHistory, PaymentStatus, PrintService
 
 
-@login_required
-def order_list(request):
+def _order_list(request, *, history_only=False):
     orders = Order.objects.select_related("customer", "service").annotate(
         paid_total=Coalesce(
             Sum("payments__amount"),
@@ -23,10 +23,14 @@ def order_list(request):
             output_field=DecimalField(max_digits=12, decimal_places=2),
         )
     ).order_by("deadline", "created_at", "pk")
+    history_statuses = (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+    if history_only:
+        orders = orders.filter(status__in=history_statuses)
     search = request.GET.get("q", "").strip()
     selected_status = request.GET.get("status", "")
     date_from = request.GET.get("date_from", "")
     date_to = request.GET.get("date_to", "")
+    selected_service = request.GET.get("service", "").strip()
 
     if search:
         orders = orders.filter(
@@ -35,16 +39,30 @@ def order_list(request):
             | Q(service__name__icontains=search)
         )
     valid_statuses = {value for value, _label in OrderStatus.choices}
+    if history_only:
+        valid_statuses &= set(history_statuses)
     if selected_status in valid_statuses:
         orders = orders.filter(status=selected_status)
     else:
         selected_status = ""
     parsed_from = parse_date(date_from)
     parsed_to = parse_date(date_to)
+    date_error = bool((date_from and not parsed_from) or (date_to and not parsed_to))
+    display_date_from = parsed_from.isoformat() if parsed_from else date_from
+    display_date_to = parsed_to.isoformat() if parsed_to else date_to
+    if parsed_from and parsed_to and parsed_from > parsed_to:
+        date_error = True
+        parsed_from = parsed_to = None
     if parsed_from:
-        orders = orders.filter(created_at__date__gte=parsed_from)
+        orders = orders.filter(deadline__date__gte=parsed_from)
     if parsed_to:
-        orders = orders.filter(created_at__date__lte=parsed_to)
+        orders = orders.filter(deadline__date__lte=parsed_to)
+
+    service_choices = PrintService.objects.order_by("name")
+    if selected_service.isdigit() and service_choices.filter(pk=int(selected_service)).exists():
+        orders = orders.filter(service_id=int(selected_service))
+    else:
+        selected_service = ""
 
     summary = Order.objects.aggregate(
         total=Count("pk"),
@@ -74,11 +92,29 @@ def order_list(request):
             "summary": summary,
             "search": search,
             "selected_status": selected_status,
-            "date_from": parsed_from.isoformat() if parsed_from else "",
-            "date_to": parsed_to.isoformat() if parsed_to else "",
-            "status_choices": OrderStatus.choices,
+            "date_from": display_date_from,
+            "date_to": display_date_to,
+            "date_error": date_error,
+            "selected_service": selected_service,
+            "service_choices": service_choices,
+            "status_choices": [
+                choice for choice in OrderStatus.choices
+                if not history_only or choice[0] in history_statuses
+            ],
+            "history_only": history_only,
+            "list_url_name": "orders:history" if history_only else "orders:list",
         },
     )
+
+
+@login_required
+def order_list(request):
+    return _order_list(request)
+
+
+@login_required
+def order_history(request):
+    return _order_list(request, history_only=True)
 
 
 @login_required
@@ -115,15 +151,16 @@ def order_detail(request, pk):
             new_status = status_form.cleaned_data["status"]
             if new_status != order.status:
                 previous_status = order.status
-                order.status = new_status
-                order.save(update_fields=("status", "updated_at"))
-                OrderStatusHistory.objects.create(
-                    order=order,
-                    from_status=previous_status,
-                    to_status=new_status,
-                    changed_by=request.user,
-                    note=status_form.cleaned_data["note"],
-                )
+                with transaction.atomic():
+                    order.status = new_status
+                    order.save(update_fields=("status", "updated_at"))
+                    OrderStatusHistory.objects.create(
+                        order=order,
+                        from_status=previous_status,
+                        to_status=new_status,
+                        changed_by=request.user,
+                        note=status_form.cleaned_data["note"],
+                    )
                 messages.success(request, "Order status updated.")
                 return redirect("orders:detail", pk=order.pk)
             messages.info(request, "The order is already in that status.")

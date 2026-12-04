@@ -1,0 +1,13 @@
+ app/apps/payments/urls.py                    | 10 ++++
+ app/apps/payments/views.py                   | 72 +++++++++++++++++++++++++++-
+ app/config/urls.py                           |  1 +
+ app/static/css/customers/customers.css       | 20 +++++++-
+ app/static/css/orders/orders.css             |  2 +-
+ app/static/css/payments/payments.css         | 64 +++++++++++++++++++++++++
+ app/templates/customers/customer_detail.html |  2 +-
+ app/templates/customers/customer_form.html   |  2 +-
+ app/templates/customers/customer_list.html   |  2 +-
+ app/templates/orders/order_list.html         |  2 +-
+ app/templates/payments/payment_list.html     | 65 +++++++++++++++++++++++++
+ app/templates/shared/app_navigation.html     |  1 +
+ 12 files changed, 235 insertions(+), 8 deletions(-)

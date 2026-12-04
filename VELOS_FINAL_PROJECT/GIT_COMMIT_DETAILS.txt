@@ -1,0 +1,192 @@
+commit 9351bf0dfc3c845a56c729b3784ea082d7e2ab65
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-10 17:22:14 +0800
+
+    Polish customer detail and form spacing
+
+ app/static/css/customers/customers.css       | 10 +++++++++-
+ app/templates/customers/customer_detail.html |  2 +-
+ app/templates/customers/customer_form.html   |  2 +-
+ app/templates/customers/customer_list.html   |  2 +-
+ 4 files changed, 12 insertions(+), 4 deletions(-)
+
+commit 58ca1c9ca73fba33304273403a8272e018c22541
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-10 17:17:08 +0800
+
+    Standardize order and customer search controls
+
+ app/static/css/customers/customers.css     | 4 ++--
+ app/static/css/orders/orders.css           | 2 +-
+ app/templates/customers/customer_list.html | 2 +-
+ app/templates/orders/order_list.html       | 2 +-
+ 4 files changed, 5 insertions(+), 5 deletions(-)
+
+commit f774ee965915a21850d59d20d41869b02dd1b52e
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-10 17:15:30 +0800
+
+    Improve customer list spacing and search alignment
+
+ app/static/css/customers/customers.css       | 8 ++++++++
+ app/templates/customers/customer_detail.html | 2 +-
+ app/templates/customers/customer_form.html   | 2 +-
+ app/templates/customers/customer_list.html   | 2 +-
+ 4 files changed, 11 insertions(+), 3 deletions(-)
+
+commit dd9228dea827365e52ddd482c2bd70b4476cb414
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-10 16:50:03 +0800
+
+    Add PrintFlow project files
+
+ .gitignore                                         |  40 +++
+ README.md                                          |   1 -
+ SYSTEM_REQUIREMENTS.md                             | 352 +++++++++++++++++++++
+ app.zip                                            | Bin 0 -> 27099848 bytes
+ app/.DS_Store                                      | Bin 0 -> 6148 bytes
+ .../skills/redesign-existing-projects/SKILL.md     | 178 +++++++++++
+ app/.agents/skills/web-design-guidelines/SKILL.md  |  39 +++
+ app/.env.example                                   |   6 +
+ app/.gitignore                                     |   9 +
+ app/apps/.DS_Store                                 | Bin 0 -> 6148 bytes
+ app/apps/__init__.py                               |   1 +
+ app/apps/customers/__init__.py                     |   0
+ app/apps/customers/admin.py                        |   6 +
+ app/apps/customers/apps.py                         |   7 +
+ app/apps/customers/forms.py                        |  23 ++
+ app/apps/customers/migrations/0001_initial.py      |  30 ++
+ .../customers/migrations/0002_customer_user.py     |  21 ++
+ app/apps/customers/migrations/__init__.py          |   0
+ app/apps/customers/models.py                       |  25 ++
+ app/apps/customers/tests.py                        |  95 ++++++
+ app/apps/customers/urls.py                         |  13 +
+ app/apps/customers/views.py                        |  85 +++++
+ app/apps/dashboard/__init__.py                     |   0
+ app/apps/dashboard/admin.py                        |   3 +
+ app/apps/dashboard/apps.py                         |   8 +
+ app/apps/dashboard/migrations/__init__.py          |   0
+ app/apps/dashboard/models.py                       |   4 +
+ app/apps/dashboard/tests.py                        |  64 ++++
+ app/apps/dashboard/urls.py                         |  10 +
+ app/apps/dashboard/views.py                        |  35 ++
+ app/apps/home/__init__.py                          |   1 +
+ app/apps/home/admin.py                             |   1 +
+ app/apps/home/apps.py                              |   8 +
+ app/apps/home/models.py                            |   1 +
+ app/apps/home/tests.py                             |  30 ++
+ app/apps/home/urls.py                              |  10 +
+ app/apps/home/views.py                             |   5 +
+ app/apps/login/__init__.py                         |   0
+ app/apps/login/admin.py                            |   3 +
+ app/apps/login/apps.py                             |   8 +
+ app/apps/login/forms.py                            |  36 +++
+ app/apps/login/migrations/__init__.py              |   0
+ app/apps/login/models.py                           |   5 +
+ app/apps/login/tests.py                            |  34 ++
+ app/apps/login/urls.py                             |  11 +
+ app/apps/login/views.py                            |  36 +++
+ app/apps/orders/__init__.py                        |   0
+ app/apps/orders/admin.py                           |   6 +
+ app/apps/orders/apps.py                            |   7 +
+ app/apps/orders/forms.py                           |  67 ++++
+ app/apps/orders/migrations/0001_initial.py         |  72 +++++
+ ...tegory_printservice_price_orderitem_and_more.py |  45 +++
+ app/apps/orders/migrations/__init__.py             |   0
+ app/apps/orders/models.py                          | 181 +++++++++++
+ app/apps/orders/tests.py                           | 133 ++++++++
+ app/apps/orders/urls.py                            |  12 +
+ app/apps/orders/views.py                           | 119 +++++++
+ app/apps/payments/__init__.py                      |   0
+ app/apps/payments/admin.py                         |   6 +
+ app/apps/payments/apps.py                          |   7 +
+ app/apps/payments/migrations/0001_initial.py       |  37 +++
+ ...ayment_payment_method_payment_payment_status.py |  23 ++
+ app/apps/payments/migrations/__init__.py           |   0
+ app/apps/payments/models.py                        |  38 +++
+ app/apps/payments/tests.py                         |   3 +
+ app/apps/payments/views.py                         |   3 +
+ app/apps/profile/__init__.py                       |   1 +
+ app/apps/profile/admin.py                          |   6 +
+ app/apps/profile/apps.py                           |   8 +
+ app/apps/profile/forms.py                          |  37 +++
+ app/apps/profile/migrations/0001_initial.py        |  26 ++
+ .../migrations/0002_profile_profile_image.py       |  18 ++
+ app/apps/profile/migrations/__init__.py            |   0
+ app/apps/profile/models.py                         |  12 +
+ app/apps/profile/tests.py                          |  39 +++
+ app/apps/profile/urls.py                           |  10 +
+ app/apps/profile/views.py                          |  25 ++
+ app/apps/register/__init__.py                      |   1 +
+ app/apps/register/admin.py                         |   1 +
+ app/apps/register/apps.py                          |   8 +
+ app/apps/register/forms.py                         |  65 ++++
+ app/apps/register/models.py                        |   1 +
+ app/apps/register/tests.py                         |  41 +++
+ app/apps/register/urls.py                          |  10 +
+ app/apps/register/views.py                         |  20 ++
+ app/apps/user_settings/__init__.py                 |   1 +
+ app/apps/user_settings/admin.py                    |   6 +
+ app/apps/user_settings/apps.py                     |   8 +
+ app/apps/user_settings/context_processors.py       |   9 +
+ app/apps/user_settings/forms.py                    |   9 +
+ app/apps/user_settings/migrations/0001_initial.py  |  26 ++
+ app/apps/user_settings/migrations/__init__.py      |   0
+ app/apps/user_settings/models.py                   |  11 +
+ app/apps/user_settings/tests.py                    |  35 ++
+ app/apps/user_settings/urls.py                     |  10 +
+ app/apps/user_settings/views.py                    |  23 ++
+ app/config/__init__.py                             |   0
+ app/config/asgi.py                                 |  16 +
+ app/config/settings.py                             | 159 ++++++++++
+ app/config/urls.py                                 |  30 ++
+ app/config/wsgi.py                                 |  16 +
+ app/manage.py                                      |  22 ++
+ app/requirements.txt                               |   7 +
+ app/static/css/customers/customers.css             |  11 +
+ app/static/css/dashboard/dashboard.css             |  33 ++
+ app/static/css/home/home.css                       |  64 ++++
+ app/static/css/login/login.css                     |   9 +
+ app/static/css/orders/orders.css                   |  21 ++
+ app/static/css/profile/profile.css                 |  13 +
+ app/static/css/register/register.css               |   3 +
+ app/static/css/shared/auth.css                     |  27 ++
+ app/static/css/shared/printflow.css                | 209 ++++++++++++
+ app/static/css/user_settings/settings.css          |  18 ++
+ app/static/images/home/.gitkeep                    |   1 +
+ app/static/images/login/.gitkeep                   |   1 +
+ app/static/images/profile/.gitkeep                 |   1 +
+ app/static/images/register/.gitkeep                |   1 +
+ app/static/images/shared/printflow-mark.svg        |   5 +
+ app/static/images/user_settings/.gitkeep           |   1 +
+ app/static/js/login/login.js                       |  11 +
+ app/static/js/register/register.js                 |  11 +
+ app/static/js/shared/loading.js                    |  19 ++
+ app/templates/base.html                            |  27 ++
+ app/templates/customers/customer_detail.html       |  18 ++
+ app/templates/customers/customer_form.html         |  17 +
+ app/templates/customers/customer_list.html         |  32 ++
+ app/templates/dashboard/dashboard.html             |  46 +++
+ app/templates/home/home.html                       |  58 ++++
+ app/templates/login/login.html                     |  43 +++
+ app/templates/orders/order_detail.html             |  26 ++
+ app/templates/orders/order_form.html               |  30 ++
+ app/templates/orders/order_list.html               |  70 ++++
+ app/templates/profile/profile.html                 |  39 +++
+ app/templates/register/register.html               |  39 +++
+ app/templates/shared/app_navigation.html           |  28 ++
+ app/templates/user_settings/settings.html          |  34 ++
+ ui-reference/01_login_screen.png                   | Bin 0 -> 1441036 bytes
+ ui-reference/02_homescreen.png                     | Bin 0 -> 1583915 bytes
+ ui-reference/03_register_screen.png                | Bin 0 -> 1617315 bytes
+ ui-reference/04_dashboard.png                      | Bin 0 -> 1355032 bytes
+ 140 files changed, 3685 insertions(+), 1 deletion(-)
+
+commit b4546ced55fb2522a01dfeb020755ad3449781c4
+Author: JIDIIII <velosjd092005@gmail.com>
+Date:   2026-11-10 16:34:42 +0800
+
+    Initial commit
+
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)

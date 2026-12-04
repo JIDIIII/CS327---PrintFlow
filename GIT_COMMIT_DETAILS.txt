@@ -1,0 +1,13 @@
+commit b8b4d44ff3055c163affa14e4bddb085b2cab2da
+Author: John David Velos <velosjd092005@gmail.com>
+Date:   2026-11-17 16:46:37 +0800
+
+    Add responsive payment history page
+
+ app/apps/payments/urls.py                | 10 +++++
+ app/apps/payments/views.py               | 72 +++++++++++++++++++++++++++++++-
+ app/config/urls.py                       |  1 +
+ app/static/css/payments/payments.css     | 64 ++++++++++++++++++++++++++++
+ app/templates/payments/payment_list.html | 65 ++++++++++++++++++++++++++++
+ app/templates/shared/app_navigation.html |  1 +
+ 6 files changed, 212 insertions(+), 1 deletion(-)

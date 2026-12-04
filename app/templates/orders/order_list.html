@@ -8,7 +8,7 @@
     <div class="skeleton-nav-row"><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span></div>
     <div class="skeleton-page-heading"><div><span class="skeleton-block skeleton-heading"></span><span class="skeleton-block skeleton-page-copy"></span></div><span class="skeleton-block skeleton-button"></span></div>
     <div class="skeleton-stats order-skeleton-stats">{% for _ in "12345" %}<span class="skeleton-block"></span>{% endfor %}</div>
-    <div class="skeleton-filter-row"><span class="skeleton-block skeleton-filter-search"></span><span class="skeleton-block skeleton-filter-control"></span><span class="skeleton-block skeleton-filter-date"></span><span class="skeleton-block skeleton-filter-date"></span><span class="skeleton-block skeleton-filter-button"></span></div>
+    <div class="skeleton-filter-row"><span class="skeleton-block skeleton-filter-search"></span><span class="skeleton-block skeleton-filter-control"></span><span class="skeleton-block skeleton-filter-control"></span><span class="skeleton-block skeleton-filter-date"></span><span class="skeleton-block skeleton-filter-date"></span><span class="skeleton-block skeleton-filter-button"></span></div>
     <div class="skeleton-order-table"><div class="skeleton-order-table-head">{% for _ in "123456789" %}<span class="skeleton-block"></span>{% endfor %}</div>{% for _ in "123" %}<div class="skeleton-order-row">{% for _ in "123456789" %}<span class="skeleton-block"></span>{% endfor %}</div>{% endfor %}</div>
 </div>
 {% endblock %}
@@ -16,9 +16,11 @@
 {% block content %}
 <main id="main-content" class="feature-main orders-main">
     <div class="page-heading">
-        <div><p class="eyebrow">Production workspace</p><h1>Orders</h1><p>Manage and track all printing orders in one place.</p></div>
+        <div><p class="eyebrow">{% if history_only %}Completed work{% else %}Production workspace{% endif %}</p><h1>{% if history_only %}Order history{% else %}Orders{% endif %}</h1><p>{% if history_only %}Review completed and cancelled orders and their transaction history.{% else %}Manage and track all printing orders in one place.{% endif %}</p></div>
         <a class="button primary" href="{% url 'orders:create' %}">New order <span aria-hidden="true">+</span></a>
     </div>
+    {% if not history_only %}<p class="order-history-link"><a class="button secondary" href="{% url 'orders:history' %}">View completed and cancelled orders</a></p>{% endif %}
+    {% if not history_only %}
     <section class="orders-summary" aria-label="Order totals">
         <article class="summary-card summary-total"><span>Total orders</span><strong>{{ summary.total }}</strong><small>All recorded work</small></article>
         <article class="summary-card"><span>Pending</span><strong>{{ summary.pending }}</strong><small>Waiting to start</small></article>
@@ -26,16 +28,19 @@
         <article class="summary-card"><span>Ready for pickup</span><strong>{{ summary.ready }}</strong><small>Ready to hand over</small></article>
         <article class="summary-card"><span>Completed</span><strong>{{ summary.completed }}</strong><small>Finished orders</small></article>
     </section>
+    {% endif %}
     <section class="orders-workspace" aria-labelledby="orders-list-heading">
-        <div class="list-heading"><div><p class="section-kicker">Order register</p><h2 id="orders-list-heading">All orders <span>{{ orders.paginator.count }}</span></h2></div></div>
-        <form class="filter-bar" method="get" action="{% url 'orders:list' %}">
+        <div class="list-heading"><div><p class="section-kicker">{% if history_only %}Transaction history{% else %}Order register{% endif %}</p><h2 id="orders-list-heading">{% if history_only %}Completed and cancelled{% else %}All orders{% endif %} <span>{{ orders.paginator.count }}</span></h2></div>{% if history_only %}<a class="text-link" href="{% url 'orders:list' %}">Back to all orders →</a>{% endif %}</div>
+        <form class="filter-bar" method="get" action="{% url list_url_name %}">
             <label class="search-field"><span class="sr-only">Search orders</span><span class="search-icon" aria-hidden="true">⌕</span><input type="search" name="q" value="{{ search }}" placeholder="Search order, customer, or service…" autocomplete="off"></label>
             <label class="filter-field"><span>Status</span><select name="status"><option value="">All statuses</option>{% for value, label in status_choices %}<option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-            <label class="filter-field date-filter"><span>From</span><input type="date" name="date_from" value="{{ date_from }}"></label>
-            <label class="filter-field date-filter"><span>To</span><input type="date" name="date_to" value="{{ date_to }}"></label>
+            <label class="filter-field"><span>Service</span><select name="service"><option value="">All services</option>{% for service in service_choices %}<option value="{{ service.pk }}"{% if selected_service == service.pk|stringformat:'s' %} selected{% endif %}>{{ service.name }}</option>{% endfor %}</select></label>
+            <label class="filter-field date-filter"><span>Deadline from</span><input type="date" name="date_from" value="{{ date_from }}"></label>
+            <label class="filter-field date-filter"><span>Deadline to</span><input type="date" name="date_to" value="{{ date_to }}"></label>
             <button class="button secondary filter-submit" type="submit">Apply filters</button>
-            {% if search or selected_status or date_from or date_to %}<a class="clear-filters" href="{% url 'orders:list' %}">Clear</a>{% endif %}
+            {% if search or selected_status or selected_service or date_from or date_to %}<a class="clear-filters" href="{% url list_url_name %}">Clear</a>{% endif %}
         </form>
+        {% if date_error %}<p class="order-filter-error" role="status">Enter a valid deadline range with the start date on or before the end date.</p>{% endif %}
         {% if orders %}
         <div class="table-wrap order-table-wrap">
             <table class="data-table order-table">
@@ -60,11 +65,12 @@
         {% else %}
         <div class="empty-state orders-empty">
             <span class="empty-mark" aria-hidden="true">▤</span>
-            {% if search or selected_status or date_from or date_to %}<h3>No matching orders</h3><p>Try a different search or clear the filters to see all orders.</p><a class="button secondary" href="{% url 'orders:list' %}">Clear filters</a>
+            {% if search or selected_status or selected_service or date_from or date_to %}<h3>No matching orders</h3><p>Try a different search or clear the filters to see more orders.</p><a class="button secondary" href="{% url list_url_name %}">Clear filters</a>
+            {% elif history_only %}<h3>No order history yet</h3><p>Completed and cancelled orders will be kept here.</p><a class="button secondary" href="{% url 'orders:list' %}">Back to all orders</a>
             {% else %}<h3>No orders yet</h3><p>Create your first printing order to start tracking production.</p><a class="button primary" href="{% url 'orders:create' %}">Create order <span aria-hidden="true">+</span></a>{% endif %}
         </div>
         {% endif %}
-        {% if orders.has_other_pages %}<nav class="pagination" aria-label="Order pages">{% if orders.has_previous %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ orders.previous_page_number }}">← Previous</a>{% endif %}<span>Page {{ orders.number }} of {{ orders.paginator.num_pages }}</span>{% if orders.has_next %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ orders.next_page_number }}">Next →</a>{% endif %}</nav>{% endif %}
+        {% if orders.has_other_pages %}<nav class="pagination" aria-label="Order pages">{% if orders.has_previous %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;service={{ selected_service|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ orders.previous_page_number }}">← Previous</a>{% endif %}<span>Page {{ orders.number }} of {{ orders.paginator.num_pages }}</span>{% if orders.has_next %}<a href="?q={{ search|urlencode }}&amp;status={{ selected_status|urlencode }}&amp;service={{ selected_service|urlencode }}&amp;date_from={{ date_from }}&amp;date_to={{ date_to }}&amp;page={{ orders.next_page_number }}">Next →</a>{% endif %}</nav>{% endif %}
     </section>
 </main>
 {% endblock %}
